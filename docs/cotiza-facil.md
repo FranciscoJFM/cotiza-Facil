@@ -1,0 +1,47 @@
+# Cotiza Fácil
+
+Cotiza Fácil is an independent, mobile-first Next.js web app and installable PWA. It does not process payments or require an account.
+
+## Run locally
+
+From this project's root:
+
+```bash
+npm install
+npm run dev
+```
+
+Open `/`. The PWA install prompt and service worker require HTTPS in production; localhost is treated as a secure context by modern browsers.
+
+## Included in this MVP
+
+- Create, edit, duplicate, delete, and track quotes (draft, sent, accepted, rejected, expired).
+- Save client details and business profile.
+- Add quote line items, quantities, unit prices, discounts, and tax rates.
+- Calculate totals and print/save a quote as PDF using the browser's print dialog.
+- Share a quote summary through WhatsApp.
+- Store quotes, clients, and profile in browser IndexedDB; quote entry and storage do not need a network connection after the app has loaded.
+- Install to a mobile home screen and cache the app shell and static Next.js assets for later offline use.
+- Export a JSON backup from Profile.
+
+## Data and privacy boundaries
+
+Data stays in the current browser profile on the current device. It is not encrypted by this app, synced to the cloud, or automatically backed up. Users should protect their devices and download backups regularly. Clearing browser site data removes local records. The MVP has no import or cross-device restore flow yet.
+
+The app does not collect card data, connect to Firebase, or call Mercado Pago. Checkout Pro, subscriptions, webhooks, plan enforcement, refunds, and production credentials are intentionally not implemented or enabled. Do not enter real payment credentials into the browser.
+
+## Mobile and Google Play status
+
+The app is responsive and installable as a PWA, but it does **not** yet produce an Android App Bundle (`.aab`) and is not ready to submit to Google Play. A store release needs a separately configured Android wrapper, a production HTTPS domain and hosting decision, app identity/assets, privacy disclosures, Android device testing, and Google Play testing/review requirements for the account type. Confirm the hosting provider's commercial-use terms before launch.
+
+Do not configure a Capacitor remote URL until the production origin has been chosen and deployed. Avoid pointing a release build at localhost or a development server.
+
+## Payment launch checklist (not yet implemented)
+
+Before adding Mercado Pago, decide which plan/features to offer and confirm the current provider requirements. Implement checkout creation on a trusted server, derive plan prices from server-side configuration, verify signed webhooks and payment state with Mercado Pago, process events idempotently, and test cancellations/refunds in test mode. Never grant premium access from a browser redirect alone. Keep real credentials out of client code and out of version control; do not activate real charges until the owner explicitly approves a tested release.
+
+## Focused test
+
+```bash
+npx tsx --test scripts/cotiza-facil.test.ts
+```

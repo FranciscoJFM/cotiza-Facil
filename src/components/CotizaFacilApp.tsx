@@ -1,0 +1,638 @@
+'use client';
+
+import {
+    ArrowDownToLine,
+    ArrowLeft,
+    Check,
+    CircleDollarSign,
+    Copy,
+    FilePlus2,
+    FileText,
+    House,
+    Pencil,
+    Plus,
+    Printer,
+    Share2,
+    Trash2,
+    Users,
+    UserRound,
+    WifiOff,
+} from 'lucide-react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import {
+    calculateQuoteTotals,
+    cotizaFacilStore,
+    type BusinessProfile,
+    type Quote,
+    type QuoteClient,
+    type QuoteItem,
+    type QuoteStatus,
+} from '@/lib/cotizaFacil';
+import styles from './CotizaFacilApp.module.css';
+
+type View = 'home' | 'quotes' | 'clients' | 'profile' | 'editor';
+type InstallPromptEvent = Event & {
+    prompt: () => Promise<void>;
+    userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+};
+type DraftItem = { id: string; description: string; quantity: string; unitPrice: string };
+type QuoteDraft = {
+    id?: string;
+    number?: string;
+    clientId: string;
+    title: string;
+    discountPercent: string;
+    taxPercent: string;
+    notes: string;
+    status: QuoteStatus;
+    items: DraftItem[];
+    createdAt?: string;
+};
+
+const EMPTY_PROFILE: BusinessProfile = {
+    id: 'business-profile',
+    businessName: '',
+    ownerName: '',
+    phone: '',
+    email: '',
+};
+const STATUS_LABELS: Record<QuoteStatus, string> = {
+    draft: 'Borrador',
+    sent: 'Enviada',
+    accepted: 'Aceptada',
+    rejected: 'Rechazada',
+    expired: 'Vencida',
+};
+const CURRENCY = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
+
+function subscribeToConnection(onChange: () => void): () => void {
+    window.addEventListener('online', onChange);
+    window.addEventListener('offline', onChange);
+    return () => {
+        window.removeEventListener('online', onChange);
+        window.removeEventListener('offline', onChange);
+    };
+}
+
+function getConnectionState(): boolean {
+    return navigator.onLine;
+}
+
+function money(value: number): string {
+    return CURRENCY.format(value);
+}
+
+function newId(): string {
+    return globalThis.crypto.randomUUID();
+}
+
+function makeQuoteNumber(): string {
+    const date = new Date();
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `CF-${year}${month}${day}-${Math.floor(1000 + Math.random() * 9000)}`;
+}
+
+function blankDraft(clientId = ''): QuoteDraft {
+    return {
+        clientId,
+        title: '',
+        discountPercent: '0',
+        taxPercent: '0',
+        notes: '',
+        status: 'draft',
+        items: [{ id: newId(), description: '', quantity: '1', unitPrice: '' }],
+    };
+}
+
+function draftFromQuote(quote: Quote): QuoteDraft {
+    return {
+        id: quote.id,
+        number: quote.number,
+        clientId: quote.clientId,
+        title: quote.title,
+        discountPercent: String(quote.discountPercent),
+        taxPercent: String(quote.taxPercent),
+        notes: quote.notes,
+        status: quote.status,
+        createdAt: quote.createdAt,
+        items: quote.items.map(item => ({
+            id: item.id,
+            description: item.description,
+            quantity: String(item.quantity),
+            unitPrice: String(item.unitPrice),
+        })),
+    };
+}
+
+function quoteMessage(quote: Quote, profile: BusinessProfile): string {
+    const total = calculateQuoteTotals(quote.items, quote.discountPercent, quote.taxPercent).total;
+    const business = profile.businessName.trim() || profile.ownerName.trim() || 'Mi negocio';
+    return `Hola ${quote.clientName}, te comparto la cotización ${quote.number} de ${business}: ${quote.title}. Total: ${money(total)}.`;
+}
+
+function whatsappPhone(phone: string): string {
+    const digits = phone.replace(/\D/g, '');
+    return digits.length === 10 ? `52${digits}` : digits;
+}
+
+function QuoteCard({
+    quote,
+    onEdit,
+    onDuplicate,
+    onDelete,
+    onPrint,
+    onMarkSent,
+    clientPhone,
+    profile,
+}: {
+    quote: Quote;
+    onEdit: (quote: Quote) => void;
+    onDuplicate: (quote: Quote) => void;
+    onDelete: (quote: Quote) => void;
+    onPrint: (quote: Quote) => void;
+    onMarkSent: (quote: Quote) => void;
+    clientPhone: string;
+    profile: BusinessProfile;
+}) {
+    const total = calculateQuoteTotals(quote.items, quote.discountPercent, quote.taxPercent).total;
+    const phone = whatsappPhone(clientPhone);
+    const whatsappUrl = `https://wa.me/${phone}?text=${encodeURIComponent(quoteMessage(quote, profile))}`;
+
+    return (
+        <article className={styles.quoteCard}>
+            <button type="button" className={styles.quoteSummary} onClick={() => onEdit(quote)}>
+                <span className={styles.quoteIcon}><FileText size={19} aria-hidden="true" /></span>
+                <span className={styles.quoteSummaryText}>
+                    <strong>{quote.title || 'Cotización sin título'}</strong>
+                    <span>{quote.clientName} · {quote.number}</span>
+                    <span className={`${styles.status} ${styles[`status_${quote.status}`]}`}>{STATUS_LABELS[quote.status]}</span>
+                </span>
+                <strong className={styles.quoteAmount}>{money(total)}</strong>
+            </button>
+            <div className={styles.quoteActions}>
+                <button type="button" aria-label={`Editar ${quote.title}`} onClick={() => onEdit(quote)}><Pencil size={17} />Editar</button>
+                <a
+                    href={whatsappUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`Compartir ${quote.title} por WhatsApp`}
+                    onClick={() => onMarkSent(quote)}
+                ><Share2 size={17} />WhatsApp</a>
+                <button type="button" aria-label={`Imprimir ${quote.title} o guardar PDF`} onClick={() => onPrint(quote)}><Printer size={17} />PDF</button>
+                <button type="button" aria-label={`Duplicar ${quote.title}`} onClick={() => onDuplicate(quote)}><Copy size={17} />Duplicar</button>
+                <button type="button" className={styles.deleteAction} aria-label={`Eliminar ${quote.title}`} onClick={() => onDelete(quote)}><Trash2 size={17} />Eliminar</button>
+            </div>
+        </article>
+    );
+}
+
+export default function CotizaFacilApp() {
+    const [quotes, setQuotes] = useState<Quote[]>([]);
+    const [clients, setClients] = useState<QuoteClient[]>([]);
+    const [profile, setProfile] = useState<BusinessProfile>(EMPTY_PROFILE);
+    const [view, setView] = useState<View>('home');
+    const [draft, setDraft] = useState<QuoteDraft>(() => blankDraft());
+    const [clientDraft, setClientDraft] = useState({ name: '', phone: '', email: '' });
+    const [showClientForm, setShowClientForm] = useState(false);
+    const [error, setError] = useState('');
+    const [notice, setNotice] = useState('');
+    const [loading, setLoading] = useState(true);
+    const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
+    const [printQuote, setPrintQuote] = useState<Quote | null>(null);
+    const online = useSyncExternalStore(subscribeToConnection, getConnectionState, () => true);
+
+    useEffect(() => {
+        let mounted = true;
+        const load = async () => {
+            try {
+                const [savedQuotes, savedClients, savedProfile] = await Promise.all([
+                    cotizaFacilStore.getQuotes(),
+                    cotizaFacilStore.getClients(),
+                    cotizaFacilStore.getProfile(),
+                ]);
+                if (!mounted) return;
+                setQuotes(savedQuotes.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+                setClients(savedClients.sort((a, b) => a.name.localeCompare(b.name, 'es')));
+                if (savedProfile) setProfile(savedProfile);
+            } catch (loadError) {
+                if (mounted) setError(loadError instanceof Error ? loadError.message : 'No se pudieron cargar tus datos.');
+            } finally {
+                if (mounted) setLoading(false);
+            }
+        };
+        void load();
+
+        const saveInstallPrompt = (event: Event) => {
+            event.preventDefault();
+            setInstallPrompt(event as InstallPromptEvent);
+        };
+        window.addEventListener('beforeinstallprompt', saveInstallPrompt);
+
+        if ('serviceWorker' in navigator) {
+            void navigator.serviceWorker.register('/sw.js', { scope: '/' })
+                .catch(registrationError => {
+                    if (mounted) setError(registrationError instanceof Error
+                        ? `No se pudo preparar el modo instalable: ${registrationError.message}`
+                        : 'No se pudo preparar el modo instalable.');
+                });
+        }
+
+        return () => {
+            mounted = false;
+            window.removeEventListener('beforeinstallprompt', saveInstallPrompt);
+        };
+    }, []);
+
+    useEffect(() => {
+        if (!printQuote) return;
+        const timeout = window.setTimeout(() => window.print(), 150);
+        const afterPrint = () => setPrintQuote(null);
+        window.addEventListener('afterprint', afterPrint);
+        return () => {
+            window.clearTimeout(timeout);
+            window.removeEventListener('afterprint', afterPrint);
+        };
+    }, [printQuote]);
+
+    const monthQuotes = useMemo(() => {
+        const now = new Date();
+        return quotes.filter(quote => {
+            const date = new Date(quote.createdAt);
+            return date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();
+        });
+    }, [quotes]);
+    const monthTotal = monthQuotes.reduce(
+        (sum, quote) => sum + calculateQuoteTotals(quote.items, quote.discountPercent, quote.taxPercent).total,
+        0,
+    );
+    const acceptedCount = quotes.filter(quote => quote.status === 'accepted').length;
+    const pendingCount = quotes.filter(quote => quote.status === 'draft' || quote.status === 'sent').length;
+
+    async function refreshQuotes() {
+        const savedQuotes = await cotizaFacilStore.getQuotes();
+        setQuotes(savedQuotes.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+    }
+
+    function openEditor(quote?: Quote) {
+        setError('');
+        setNotice('');
+        setDraft(quote ? draftFromQuote(quote) : blankDraft(clients[0]?.id ?? ''));
+        setView('editor');
+    }
+
+    function updateDraft<K extends keyof QuoteDraft>(key: K, value: QuoteDraft[K]) {
+        setDraft(current => ({ ...current, [key]: value }));
+    }
+
+    function updateDraftItem(id: string, key: keyof DraftItem, value: string) {
+        setDraft(current => ({
+            ...current,
+            items: current.items.map(item => item.id === id ? { ...item, [key]: value } : item),
+        }));
+    }
+
+    async function saveQuote(event: React.FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        setError('');
+        const client = clients.find(entry => entry.id === draft.clientId);
+        const items: QuoteItem[] = draft.items.map(item => ({
+            id: item.id,
+            description: item.description.trim(),
+            quantity: Number(item.quantity),
+            unitPrice: Number(item.unitPrice),
+        }));
+        const discountPercent = Number(draft.discountPercent);
+        const taxPercent = Number(draft.taxPercent);
+        if (!client) {
+            setError('Selecciona un cliente antes de guardar la cotización.');
+            return;
+        }
+        if (items.some(item => !item.description || !Number.isFinite(item.quantity) || item.quantity <= 0 ||
+            !Number.isFinite(item.unitPrice) || item.unitPrice < 0)) {
+            setError('Revisa los conceptos: agrega una descripción, cantidad válida y precio igual o mayor que cero.');
+            return;
+        }
+        if (![discountPercent, taxPercent].every(value => Number.isFinite(value) && value >= 0 && value <= 100)) {
+            setError('El descuento y el impuesto deben estar entre 0 y 100%.');
+            return;
+        }
+        const totals = calculateQuoteTotals(items, discountPercent, taxPercent);
+        if (![totals.subtotal, totals.total].every(value => Number.isSafeInteger(Math.round(value * 100)))) {
+            setError('El importe de la cotización es demasiado grande. Reduce la cantidad o el precio de los conceptos.');
+            return;
+        }
+        const timestamp = new Date().toISOString();
+        const quote: Quote = {
+            id: draft.id ?? newId(),
+            number: draft.number ?? makeQuoteNumber(),
+            title: draft.title.trim() || items[0].description,
+            clientId: client.id,
+            clientName: client.name,
+            items,
+            discountPercent,
+            taxPercent,
+            status: draft.status,
+            notes: draft.notes.trim(),
+            createdAt: draft.createdAt ?? timestamp,
+            updatedAt: timestamp,
+        };
+        try {
+            await cotizaFacilStore.saveQuote(quote);
+            await refreshQuotes();
+            setView('quotes');
+            setNotice('Cotización guardada en este dispositivo.');
+        } catch (saveError) {
+            setError(saveError instanceof Error ? saveError.message : 'No se pudo guardar la cotización.');
+        }
+    }
+
+    async function saveClient(event: React.FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        setError('');
+        const client: QuoteClient = {
+            id: newId(),
+            name: clientDraft.name.trim(),
+            phone: clientDraft.phone.trim(),
+            email: clientDraft.email.trim(),
+            createdAt: new Date().toISOString(),
+        };
+        try {
+            await cotizaFacilStore.saveClient(client);
+            setClients(current => [...current, client].sort((a, b) => a.name.localeCompare(b.name, 'es')));
+            setClientDraft({ name: '', phone: '', email: '' });
+            setShowClientForm(false);
+            setNotice('Cliente guardado en este dispositivo.');
+        } catch (saveError) {
+            setError(saveError instanceof Error ? saveError.message : 'No se pudo guardar el cliente.');
+        }
+    }
+
+    async function saveProfile(event: React.FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        setError('');
+        try {
+            await cotizaFacilStore.saveProfile(profile);
+            setNotice('Datos del negocio guardados en este dispositivo.');
+        } catch (saveError) {
+            setError(saveError instanceof Error ? saveError.message : 'No se pudo guardar el perfil.');
+        }
+    }
+
+    async function duplicateQuote(quote: Quote) {
+        const copy: Quote = {
+            ...quote,
+            id: newId(),
+            number: makeQuoteNumber(),
+            title: `${quote.title} (copia)`,
+            status: 'draft',
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            items: quote.items.map(item => ({ ...item, id: newId() })),
+        };
+        try {
+            await cotizaFacilStore.saveQuote(copy);
+            await refreshQuotes();
+            setNotice('Copia creada como borrador.');
+        } catch (saveError) {
+            setError(saveError instanceof Error ? saveError.message : 'No se pudo duplicar la cotización.');
+        }
+    }
+
+    async function deleteQuote(quote: Quote) {
+        if (!window.confirm(`¿Eliminar la cotización "${quote.title}"? Esta acción no se puede deshacer.`)) return;
+        try {
+            await cotizaFacilStore.deleteQuote(quote.id);
+            await refreshQuotes();
+            setNotice('Cotización eliminada.');
+        } catch (deleteError) {
+            setError(deleteError instanceof Error ? deleteError.message : 'No se pudo eliminar la cotización.');
+        }
+    }
+
+    async function markAsSent(quote: Quote) {
+        if (quote.status === 'sent') return;
+        try {
+            await cotizaFacilStore.saveQuote({ ...quote, status: 'sent', updatedAt: new Date().toISOString() });
+            await refreshQuotes();
+        } catch (saveError) {
+            setError(saveError instanceof Error ? saveError.message : 'No se pudo actualizar el estado de la cotización.');
+        }
+    }
+
+    function exportBackup() {
+        const backup = {
+            exportedAt: new Date().toISOString(),
+            profile,
+            clients,
+            quotes,
+        };
+        const file = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(file);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `cotiza-facil-respaldo-${new Date().toISOString().slice(0, 10)}.json`;
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setNotice('Respaldo descargado. Guárdalo en un lugar seguro.');
+    }
+
+    async function installApp() {
+        if (!installPrompt) return;
+        await installPrompt.prompt();
+        const result = await installPrompt.userChoice;
+        if (result.outcome === 'accepted') setNotice('Cotiza Fácil se está instalando.');
+        setInstallPrompt(null);
+    }
+
+    const listedQuotes = view === 'home' ? quotes.slice(0, 4) : quotes;
+    const draftTotals = calculateQuoteTotals(
+        draft.items.map(item => ({
+            id: item.id,
+            description: item.description,
+            quantity: Number(item.quantity) || 0,
+            unitPrice: Number(item.unitPrice) || 0,
+        })),
+        Number(draft.discountPercent) || 0,
+        Number(draft.taxPercent) || 0,
+    );
+
+    return (
+        <div id="cotiza-facil-app" className={styles.app}>
+            <header className={styles.topbar}>
+                <div className={styles.brand}>
+                    <span className={styles.brandIcon}><CircleDollarSign size={23} aria-hidden="true" /></span>
+                    <span><strong>Cotiza Fácil</strong><small>Tu negocio, mejor organizado</small></span>
+                </div>
+                {installPrompt ? <button className={styles.installButton} type="button" onClick={() => void installApp()}>Instalar</button> : (
+                    <details className={styles.installHelp}>
+                        <summary>Instalar</summary>
+                        <div>
+                            <strong>Agrega Cotiza Fácil a tu dispositivo</strong>
+                            <p><b>Android o computadora:</b> usa “Instalar aplicación” en el menú del navegador.</p>
+                            <p><b>iPhone o iPad:</b> toca Compartir y elige “Añadir a pantalla de inicio”.</p>
+                        </div>
+                    </details>
+                )}
+            </header>
+
+            {!online && <div className={styles.offlineNotice} role="status"><WifiOff size={16} /> Sin conexión. Tus datos se guardan en este dispositivo.</div>}
+            {error && <div className={styles.errorBanner} role="alert">{error}<button type="button" aria-label="Cerrar aviso" onClick={() => setError('')}>×</button></div>}
+            {notice && <div className={styles.successBanner} role="status"><Check size={16} />{notice}<button type="button" aria-label="Cerrar aviso" onClick={() => setNotice('')}>×</button></div>}
+
+            <main className={styles.content}>
+                {loading ? <div className={styles.loading} role="status">Cargando tus datos locales…</div> : <>
+                    {view === 'home' && <>
+                        <section className={styles.hero}>
+                            <span className={styles.eyebrow}>PANEL DE NEGOCIO</span>
+                            <h1>Hola{profile.ownerName ? `, ${profile.ownerName.split(' ')[0]}` : ''} 👋</h1>
+                            <p>Ten tus cotizaciones y clientes en un solo lugar.</p>
+                        </section>
+                        <section className={styles.metrics} aria-label="Resumen de este mes">
+                            <article className={styles.mainMetric}>
+                                <span>Total cotizado este mes</span>
+                                <strong>{money(monthTotal)}</strong>
+                                <small>{monthQuotes.length} {monthQuotes.length === 1 ? 'cotización generada' : 'cotizaciones generadas'}</small>
+                            </article>
+                            <article className={styles.smallMetric}><span>Aceptadas</span><strong>{acceptedCount}</strong></article>
+                            <article className={styles.smallMetric}><span>Pendientes</span><strong>{pendingCount}</strong></article>
+                        </section>
+                        <button type="button" className={styles.primaryAction} onClick={() => openEditor()}>
+                            <FilePlus2 size={21} aria-hidden="true" /> Nueva cotización
+                        </button>
+                        <section className={styles.section}>
+                            <div className={styles.sectionHeading}><h2>Cotizaciones recientes</h2><button type="button" onClick={() => setView('quotes')}>Ver todas</button></div>
+                            {quotes.length === 0 ? <EmptyState text="Aún no tienes cotizaciones. Crea la primera para empezar." /> : (
+                                <div className={styles.quoteList}>{listedQuotes.map(quote => <QuoteCard key={quote.id} quote={quote}
+                                    onEdit={openEditor} onDuplicate={quoteToCopy => void duplicateQuote(quoteToCopy)}
+                                    onDelete={quoteToDelete => void deleteQuote(quoteToDelete)} onPrint={setPrintQuote}
+                                    onMarkSent={quoteToMark => void markAsSent(quoteToMark)} clientPhone={clients.find(client => client.id === quote.clientId)?.phone ?? ''} profile={profile} />)}</div>
+                            )}
+                        </section>
+                        <p className={styles.storageHint}>Tus datos están guardados solo en este dispositivo. Descarga un respaldo desde Perfil.</p>
+                    </>}
+
+                    {view === 'quotes' && <>
+                        <PageHeading title="Cotizaciones" description={`${quotes.length} en total`} action={<button className={styles.primaryActionSmall} type="button" onClick={() => openEditor()}><Plus size={18} />Nueva</button>} />
+                        {quotes.length === 0 ? <EmptyState text="Todavía no hay cotizaciones guardadas." /> : <div className={styles.quoteList}>{listedQuotes.map(quote => <QuoteCard key={quote.id} quote={quote}
+                            onEdit={openEditor} onDuplicate={quoteToCopy => void duplicateQuote(quoteToCopy)}
+                            onDelete={quoteToDelete => void deleteQuote(quoteToDelete)} onPrint={setPrintQuote}
+                            onMarkSent={quoteToMark => void markAsSent(quoteToMark)} clientPhone={clients.find(client => client.id === quote.clientId)?.phone ?? ''} profile={profile} />)}</div>}
+                    </>}
+
+                    {view === 'clients' && <>
+                        <PageHeading title="Clientes" description={`${clients.length} guardados`} action={<button className={styles.primaryActionSmall} type="button" onClick={() => setShowClientForm(value => !value)}><Plus size={18} />Agregar</button>} />
+                        {showClientForm && <form className={styles.formCard} onSubmit={event => void saveClient(event)}>
+                            <h2>Nuevo cliente</h2>
+                            <label>Nombre o negocio<input autoFocus required maxLength={100} value={clientDraft.name} onChange={event => setClientDraft(current => ({ ...current, name: event.target.value }))} /></label>
+                            <label>Teléfono para WhatsApp <span>(opcional, incluye +52 si es de México)</span><input type="tel" maxLength={30} autoComplete="tel" value={clientDraft.phone} onChange={event => setClientDraft(current => ({ ...current, phone: event.target.value }))} /></label>
+                            <label>Correo electrónico <span>(opcional)</span><input type="email" maxLength={150} autoComplete="email" value={clientDraft.email} onChange={event => setClientDraft(current => ({ ...current, email: event.target.value }))} /></label>
+                            <div className={styles.formActions}><button type="button" className={styles.secondaryButton} onClick={() => setShowClientForm(false)}>Cancelar</button><button type="submit" className={styles.primaryActionSmall}>Guardar cliente</button></div>
+                        </form>}
+                        {clients.length === 0 ? <EmptyState text="Agrega tus clientes para usarlos al crear cotizaciones." /> : <div className={styles.clientList}>{clients.map(client => <article className={styles.clientCard} key={client.id}>
+                            <span className={styles.clientAvatar}><Users size={20} /></span><span className={styles.clientDetails}><strong>{client.name}</strong><small>{client.phone || client.email || 'Sin teléfono ni correo'}</small></span>
+                            {client.phone && <a className={styles.clientLink} href={`https://wa.me/${whatsappPhone(client.phone)}`} target="_blank" rel="noreferrer">WhatsApp</a>}
+                        </article>)}</div>}
+                    </>}
+
+                    {view === 'profile' && <>
+                        <PageHeading title="Mi negocio" description="Los datos se guardan en este dispositivo." />
+                        <form className={styles.formCard} onSubmit={event => void saveProfile(event)}>
+                            <label>Nombre del negocio<input maxLength={100} autoComplete="organization" value={profile.businessName} onChange={event => setProfile(current => ({ ...current, businessName: event.target.value }))} placeholder="Ej. Pinturas Francisco" /></label>
+                            <label>Tu nombre<input maxLength={100} autoComplete="name" value={profile.ownerName} onChange={event => setProfile(current => ({ ...current, ownerName: event.target.value }))} placeholder="Nombre de contacto" /></label>
+                            <label>Teléfono<input type="tel" maxLength={30} autoComplete="tel" value={profile.phone} onChange={event => setProfile(current => ({ ...current, phone: event.target.value }))} /></label>
+                            <label>Correo electrónico<input type="email" maxLength={150} autoComplete="email" value={profile.email} onChange={event => setProfile(current => ({ ...current, email: event.target.value }))} /></label>
+                            <button type="submit" className={styles.primaryActionSmall}>Guardar datos del negocio</button>
+                        </form>
+                        <section className={styles.backupCard}>
+                            <div><h2>Respaldo de información</h2><p>Descarga tus cotizaciones, clientes y datos del negocio. La app no los sube a internet.</p></div>
+                            <button type="button" className={styles.secondaryButton} onClick={exportBackup}><ArrowDownToLine size={18} />Descargar respaldo</button>
+                        </section>
+                        <p className={styles.paymentNote}>Los cobros en línea aún no están habilitados. No se te solicitará información de tarjeta.</p>
+                    </>}
+
+                    {view === 'editor' && <>
+                        <PageHeading title={draft.id ? 'Editar cotización' : 'Nueva cotización'} description={draft.number ?? 'Completa los datos del servicio.'} back={() => setView('quotes')} />
+                        {clients.length === 0 ? <div className={styles.noClient}>
+                            <Users size={28} /><h2>Primero agrega un cliente</h2><p>Necesitamos asociar cada cotización con una persona o negocio.</p>
+                            <button type="button" className={styles.primaryActionSmall} onClick={() => { setShowClientForm(true); setView('clients'); }}>Agregar cliente</button>
+                        </div> : <form className={styles.quoteForm} onSubmit={event => void saveQuote(event)}>
+                            <label>Cliente<select required value={draft.clientId} onChange={event => updateDraft('clientId', event.target.value)}>
+                                <option value="" disabled>Selecciona un cliente</option>{clients.map(client => <option value={client.id} key={client.id}>{client.name}</option>)}
+                            </select></label>
+                            <label>Nombre de la cotización<input maxLength={120} value={draft.title} onChange={event => updateDraft('title', event.target.value)} placeholder="Ej. Pintura de fachada" /></label>
+                            <div className={styles.formSectionHeading}><h2>Conceptos</h2><button type="button" className={styles.textButton} disabled={draft.items.length >= 30} onClick={() => updateDraft('items', [...draft.items, { id: newId(), description: '', quantity: '1', unitPrice: '' }])}><Plus size={17} />Añadir concepto</button></div>
+                            {draft.items.map((item, index) => <fieldset className={styles.itemCard} key={item.id}>
+                                <legend>Concepto {index + 1}</legend>
+                                <label>Descripción<input required maxLength={150} value={item.description} onChange={event => updateDraftItem(item.id, 'description', event.target.value)} placeholder="Ej. Pintura y mano de obra" /></label>
+                                <div className={styles.itemNumbers}>
+                                    <label>Cantidad<input required type="number" min="0.01" max="100000" step="0.01" inputMode="decimal" value={item.quantity} onChange={event => updateDraftItem(item.id, 'quantity', event.target.value)} /></label>
+                                    <label>Precio unitario<input required type="number" min="0" max="10000000" step="0.01" inputMode="decimal" value={item.unitPrice} onChange={event => updateDraftItem(item.id, 'unitPrice', event.target.value)} placeholder="0.00" /></label>
+                                </div>
+                                {draft.items.length > 1 && <button className={styles.removeItem} type="button" onClick={() => updateDraft('items', draft.items.filter(row => row.id !== item.id))}>Quitar concepto</button>}
+                            </fieldset>)}
+                            <div className={styles.taxFields}>
+                                <label>Descuento %<input type="number" min="0" max="100" step="0.01" inputMode="decimal" value={draft.discountPercent} onChange={event => updateDraft('discountPercent', event.target.value)} /></label>
+                                <label>Impuesto %<input type="number" min="0" max="100" step="0.01" inputMode="decimal" value={draft.taxPercent} onChange={event => updateDraft('taxPercent', event.target.value)} /></label>
+                            </div>
+                            <label>Estado<select value={draft.status} onChange={event => updateDraft('status', event.target.value as QuoteStatus)}>
+                                {(Object.keys(STATUS_LABELS) as QuoteStatus[]).map(status => <option key={status} value={status}>{STATUS_LABELS[status]}</option>)}
+                            </select></label>
+                            <label>Notas <span>(opcional)</span><textarea rows={3} maxLength={1000} value={draft.notes} onChange={event => updateDraft('notes', event.target.value)} placeholder="Vigencia, condiciones o detalles adicionales" /></label>
+                            <section className={styles.totalCard} aria-live="polite">
+                                <div><span>Subtotal</span><strong>{money(draftTotals.subtotal)}</strong></div>
+                                <div><span>Descuento</span><strong>−{money(draftTotals.discount)}</strong></div>
+                                <div><span>Impuesto</span><strong>{money(draftTotals.tax)}</strong></div>
+                                <div className={styles.totalLine}><span>Total</span><strong>{money(draftTotals.total)}</strong></div>
+                            </section>
+                            <button type="submit" className={styles.primaryAction}><Check size={20} />Guardar cotización</button>
+                            <button type="button" className={styles.cancelEdit} onClick={() => setView('quotes')}>Cancelar</button>
+                        </form>}
+                    </>}
+                </>}
+            </main>
+
+            {view !== 'editor' && <nav className={styles.bottomNav} aria-label="Navegación de Cotiza Fácil">
+                <NavButton active={view === 'home'} label="Inicio" icon="home" onClick={() => setView('home')} />
+                <NavButton active={view === 'quotes'} label="Cotizaciones" icon="quotes" onClick={() => setView('quotes')} />
+                <NavButton active={view === 'clients'} label="Clientes" icon="clients" onClick={() => { setShowClientForm(false); setView('clients'); }} />
+                <NavButton active={view === 'profile'} label="Perfil" icon="profile" onClick={() => setView('profile')} />
+            </nav>}
+
+            {printQuote && <section className={styles.printSheet} aria-label="Cotización para imprimir">
+                <header><h1>{profile.businessName || profile.ownerName || 'Cotización'}</h1><p>{profile.phone}{profile.email ? ` · ${profile.email}` : ''}</p></header>
+                <div className={styles.printTitle}><div><h2>{printQuote.title}</h2><p>{printQuote.number}</p></div><div><strong>Fecha</strong><p>{new Date(printQuote.createdAt).toLocaleDateString('es-MX')}</p></div></div>
+                <p><strong>Cliente:</strong> {printQuote.clientName}</p>
+                <table><thead><tr><th>Concepto</th><th>Cantidad</th><th>Precio unitario</th><th>Importe</th></tr></thead><tbody>
+                    {printQuote.items.map(item => <tr key={item.id}><td>{item.description}</td><td>{item.quantity}</td><td>{money(item.unitPrice)}</td><td>{money(item.quantity * item.unitPrice)}</td></tr>)}
+                </tbody></table>
+                <div className={styles.printTotals}>{(() => {
+                    const totals = calculateQuoteTotals(printQuote.items, printQuote.discountPercent, printQuote.taxPercent);
+                    return <><p>Subtotal <strong>{money(totals.subtotal)}</strong></p><p>Descuento ({printQuote.discountPercent}%) <strong>−{money(totals.discount)}</strong></p>
+                        <p>Impuesto ({printQuote.taxPercent}%) <strong>{money(totals.tax)}</strong></p><p className={styles.printGrandTotal}>Total <strong>{money(totals.total)}</strong></p></>;
+                })()}</div>
+                {printQuote.notes && <p className={styles.printNotes}><strong>Notas:</strong> {printQuote.notes}</p>}
+                <footer>Gracias por considerar nuestro servicio.</footer>
+            </section>}
+        </div>
+    );
+}
+
+function EmptyState({ text }: { text: string }) {
+    return <div className={styles.emptyState}><FileText size={29} aria-hidden="true" /><p>{text}</p></div>;
+}
+
+function PageHeading({ title, description, action, back }: { title: string; description: string; action?: React.ReactNode; back?: () => void }) {
+    return <div className={styles.pageHeading}>
+        {back && <button type="button" className={styles.headingBack} onClick={back} aria-label="Volver"><ArrowLeft size={20} /></button>}
+        <div><h1>{title}</h1><p>{description}</p></div>{action}
+    </div>;
+}
+
+function NavButton({ active, label, icon, onClick }: { active: boolean; label: string; icon: 'home' | 'quotes' | 'clients' | 'profile'; onClick: () => void }) {
+    const Icon = icon === 'home' ? House : icon === 'quotes' ? FileText : icon === 'clients' ? Users : UserRound;
+    return <button type="button" className={active ? styles.navItemActive : styles.navItem} aria-current={active ? 'page' : undefined} onClick={onClick}>
+        <Icon size={20} aria-hidden="true" /><span>{label}</span>
+    </button>;
+}
