@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { calculateQuoteTotals } from '../src/lib/cotizaFacil';
+import { calculateQuoteTotals, parseCotizaFacilBackup } from '../src/lib/cotizaFacil';
 
 test('calculates subtotal, percentage discount, tax on discounted amount, and total', () => {
     const totals = calculateQuoteTotals([
@@ -29,4 +29,64 @@ test('rounds each monetary step to cents and supports a zero-rated quote', () =>
         tax: 0,
         total: 1.01,
     });
+});
+
+test('parses a supported backup and migrates an older backup without a format version', () => {
+    const backup = {
+        profile: {
+            id: 'business-profile',
+            businessName: 'Mi negocio',
+            ownerName: 'Ana',
+            phone: '',
+            email: '',
+        },
+        clients: [{
+            id: 'client-1',
+            name: 'Cliente',
+            phone: '5551234567',
+            email: '',
+            createdAt: '2026-12-10T12:00:00.000Z',
+        }],
+        quotes: [{
+            id: 'quote-1',
+            number: 'CF-20261210-1234',
+            title: 'Servicio',
+            clientId: 'client-1',
+            clientName: 'Cliente',
+            items: [{ id: 'item-1', description: 'Trabajo', quantity: 2, unitPrice: 100 }],
+            discountPercent: 10,
+            taxPercent: 16,
+            status: 'draft',
+            notes: '',
+            createdAt: '2026-12-10T12:00:00.000Z',
+            updatedAt: '2026-12-10T12:00:00.000Z',
+        }],
+    };
+
+    assert.deepEqual(parseCotizaFacilBackup(JSON.stringify(backup)), {
+        formatVersion: 1,
+        ...backup,
+    });
+});
+
+test('rejects malformed or duplicate-record backups before restoring them', () => {
+    const invalidJson = '{not json';
+    const invalidBackup = JSON.stringify({
+        formatVersion: 2,
+        profile: { id: 'business-profile', businessName: '', ownerName: '', phone: '', email: '' },
+        clients: [],
+        quotes: [],
+    });
+    const duplicateClients = JSON.stringify({
+        profile: { id: 'business-profile', businessName: '', ownerName: '', phone: '', email: '' },
+        clients: [
+            { id: 'same', name: 'A', phone: '', email: '', createdAt: '2026-12-10T12:00:00.000Z' },
+            { id: 'same', name: 'B', phone: '', email: '', createdAt: '2026-12-10T12:00:00.000Z' },
+        ],
+        quotes: [],
+    });
+
+    assert.throws(() => parseCotizaFacilBackup(invalidJson), /JSON válido/);
+    assert.throws(() => parseCotizaFacilBackup(invalidBackup), /respaldo válido/);
+    assert.throws(() => parseCotizaFacilBackup(duplicateClients), /identificadores duplicados/);
 });

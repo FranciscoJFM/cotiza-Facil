@@ -14,14 +14,16 @@ import {
     Printer,
     Share2,
     Trash2,
+    Upload,
     Users,
     UserRound,
     WifiOff,
 } from 'lucide-react';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
     calculateQuoteTotals,
     cotizaFacilStore,
+    parseCotizaFacilBackup,
     type BusinessProfile,
     type Quote,
     type QuoteClient,
@@ -64,6 +66,7 @@ const STATUS_LABELS: Record<QuoteStatus, string> = {
     expired: 'Vencida',
 };
 const CURRENCY = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
+const MAX_BACKUP_FILE_SIZE = 10 * 1024 * 1024;
 
 function subscribeToConnection(onChange: () => void): () => void {
     window.addEventListener('online', onChange);
@@ -201,6 +204,7 @@ export default function CotizaFacilApp() {
     const [loading, setLoading] = useState(true);
     const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
     const [printQuote, setPrintQuote] = useState<Quote | null>(null);
+    const backupInput = useRef<HTMLInputElement>(null);
     const online = useSyncExternalStore(subscribeToConnection, getConnectionState, () => true);
 
     useEffect(() => {
@@ -423,6 +427,7 @@ export default function CotizaFacilApp() {
 
     function exportBackup() {
         const backup = {
+            formatVersion: 1,
             exportedAt: new Date().toISOString(),
             profile,
             clients,
@@ -436,6 +441,50 @@ export default function CotizaFacilApp() {
         link.click();
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
         setNotice('Respaldo descargado. Guárdalo en un lugar seguro.');
+    }
+
+    async function importBackup(event: React.ChangeEvent<HTMLInputElement>) {
+        const input = event.currentTarget;
+        const file = input.files?.[0];
+        if (!file) return;
+        setError('');
+
+        try {
+            if (file.size > MAX_BACKUP_FILE_SIZE) {
+                throw new Error('El respaldo supera el límite de 10 MB.');
+            }
+            const backup = parseCotizaFacilBackup(await file.text());
+            if (!window.confirm('Restaurar este respaldo reemplazará todas las cotizaciones, clientes y datos del negocio guardados en este dispositivo. ¿Continuar?')) {
+                return;
+            }
+            await cotizaFacilStore.restoreBackup(backup);
+            setQuotes(backup.quotes.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+            setClients(backup.clients.sort((a, b) => a.name.localeCompare(b.name, 'es')));
+            setProfile(backup.profile);
+            setNotice('Respaldo restaurado en este dispositivo.');
+        } catch (restoreError) {
+            setError(restoreError instanceof Error ? restoreError.message : 'No se pudo restaurar el respaldo.');
+        } finally {
+            input.value = '';
+        }
+    }
+
+    async function clearLocalData() {
+        setError('');
+        if (!window.confirm('Esto eliminará permanentemente todas las cotizaciones, clientes y datos del negocio guardados en este dispositivo. Los archivos de respaldo descargados no se eliminarán. ¿Continuar?')) {
+            return;
+        }
+        try {
+            await cotizaFacilStore.clearAll();
+            setQuotes([]);
+            setClients([]);
+            setProfile(EMPTY_PROFILE);
+            setClientDraft({ name: '', phone: '', email: '' });
+            setShowClientForm(false);
+            setNotice('Se eliminaron los datos locales de Cotiza Fácil.');
+        } catch (clearError) {
+            setError(clearError instanceof Error ? clearError.message : 'No se pudieron eliminar los datos locales.');
+        }
     }
 
     async function installApp() {
@@ -546,9 +595,25 @@ export default function CotizaFacilApp() {
                             <button type="submit" className={styles.primaryActionSmall}>Guardar datos del negocio</button>
                         </form>
                         <section className={styles.backupCard}>
-                            <div><h2>Respaldo de información</h2><p>Descarga tus cotizaciones, clientes y datos del negocio. La app no los sube a internet.</p></div>
-                            <button type="button" className={styles.secondaryButton} onClick={exportBackup}><ArrowDownToLine size={18} />Descargar respaldo</button>
+                            <div><h2>Respaldo de información</h2><p>Exporta o restaura cotizaciones, clientes y datos del negocio. La restauración reemplaza los datos actuales.</p></div>
+                            <div className={styles.backupActions}>
+                                <button type="button" className={styles.secondaryButton} onClick={exportBackup}><ArrowDownToLine size={18} />Descargar respaldo</button>
+                                <button type="button" className={styles.secondaryButton} onClick={() => backupInput.current?.click()}><Upload size={18} />Restaurar respaldo</button>
+                                <input
+                                    ref={backupInput}
+                                    className={styles.visuallyHidden}
+                                    type="file"
+                                    accept=".json,application/json"
+                                    aria-label="Seleccionar respaldo de Cotiza Fácil"
+                                    onChange={event => void importBackup(event)}
+                                />
+                            </div>
                         </section>
+                        <section className={styles.dangerCard}>
+                            <div><h2>Eliminar información local</h2><p>Borra cotizaciones, clientes y el perfil de este dispositivo. Los archivos descargados se conservan.</p></div>
+                            <button type="button" className={styles.dangerButton} onClick={() => void clearLocalData()}><Trash2 size={18} />Eliminar mis datos</button>
+                        </section>
+                        <p className={styles.privacyLink}><a href="/privacy">Lee la política de privacidad</a></p>
                         <p className={styles.paymentNote}>Los cobros en línea aún no están habilitados. No se te solicitará información de tarjeta.</p>
                     </>}
 

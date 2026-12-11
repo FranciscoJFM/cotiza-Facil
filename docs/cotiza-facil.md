@@ -22,17 +22,21 @@ Open `/`. The PWA install prompt and service worker require HTTPS in production;
 - Share a quote summary through WhatsApp.
 - Store quotes, clients, and profile in browser IndexedDB; quote entry and storage do not need a network connection after the app has loaded.
 - Install to a mobile home screen and cache the app shell and static Next.js assets for later offline use.
-- Export a JSON backup from Profile.
+- Export and restore a versioned JSON backup from Profile. Restoring replaces the current local data.
+- Delete all quotes, clients, and business profile data stored on the current device from Profile.
+- Read the public privacy policy at `/privacy`.
 
 ## Data and privacy boundaries
 
-Data stays in the current browser profile on the current device. It is not encrypted by this app, synced to the cloud, or automatically backed up. Users should protect their devices and download backups regularly. Clearing browser site data removes local records. The MVP has no import or cross-device restore flow yet.
+Data stays in the current browser profile on the current device. It is not encrypted by this app, synced to the cloud, or automatically backed up. Users should protect their devices and download backups regularly. A backup can be restored manually on another device; restoring replaces that device's local records. Clearing browser site data removes local records, but downloaded backup files must be deleted separately. The app does not currently have account-based sync.
 
 The app does not collect card data, connect to Firebase, or call Mercado Pago. Checkout Pro, subscriptions, webhooks, plan enforcement, refunds, and production credentials are intentionally not implemented or enabled. Do not enter real payment credentials into the browser.
 
 ## Mobile and Google Play status
 
-The app is responsive and installable as a PWA, but it does **not** yet produce an Android App Bundle (`.aab`) and is not ready to submit to Google Play. A store release needs a separately configured Android wrapper, a production HTTPS domain and hosting decision, app identity/assets, privacy disclosures, Android device testing, and Google Play testing/review requirements for the account type. Confirm the hosting provider's commercial-use terms before launch.
+The app is responsive and installable as a PWA, but it does **not** yet produce an Android App Bundle (`.aab`) and is not ready to submit to Google Play. A store release needs a separately configured Android wrapper, a production HTTPS domain and hosting decision, app identity/assets, a support contact, privacy disclosures, Android device testing, and Google Play testing/review requirements for the account type. Confirm the hosting provider's commercial-use terms before launch.
+
+Google Play currently requires personal developer accounts created after November 13, 2023 to run a closed test with at least 12 opted-in testers continuously for 14 days before applying for production access. This cannot be shortened by uploading an AAB. Internal testing may be possible earlier, depending on account and app setup. Check the current Play Console dashboard and official requirements before making a launch promise.
 
 Do not configure a Capacitor remote URL until the production origin has been chosen and deployed. Avoid pointing a release build at localhost or a development server.
 

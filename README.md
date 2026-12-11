@@ -19,10 +19,11 @@ Open [http://localhost:3000](http://localhost:3000). To check a production build
 - Add multiple items, quantities, prices, discounts, and tax rates.
 - Edit, duplicate, delete, calculate, print/save as PDF, and share quote summaries through WhatsApp.
 - Persist quotes, clients, and business profile in browser IndexedDB.
-- Install as a PWA, use cached app assets after the initial online load, and download a JSON backup.
+- Install as a PWA, use cached app assets after the initial online load, and export or restore a JSON backup.
+- Delete all data stored on the current device or read the privacy policy at `/privacy`.
 
 ## Important limitations
 
-Data is local to the current browser and device; it is not encrypted, synced, or automatically backed up. Payments and cloud accounts are not connected. No Android App Bundle has been generated, so this project is not yet ready for Google Play submission. Choose production hosting/domain before configuring an Android wrapper or payment integration.
+Data is local to the current browser and device; it is not encrypted, synced, or automatically backed up. A JSON backup can be restored manually on another device. Payments and cloud accounts are not connected. No Android App Bundle has been generated, so this project is not yet ready for Google Play submission. Choose production hosting/domain before configuring an Android wrapper or payment integration.
 
 See [the project guide](./docs/cotiza-facil.md) for privacy, PWA, Android, and future payment notes.

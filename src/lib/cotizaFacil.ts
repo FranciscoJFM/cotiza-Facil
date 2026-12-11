@@ -46,11 +46,110 @@ export type QuoteTotals = {
     total: number;
 };
 
+export type CotizaFacilBackup = {
+    formatVersion: 1;
+    profile: BusinessProfile;
+    clients: QuoteClient[];
+    quotes: Quote[];
+};
+
 const DATABASE_NAME = 'cotiza-facil';
 const DATABASE_VERSION = 1;
 const QUOTES_STORE = 'quotes';
 const CLIENTS_STORE = 'clients';
 const PROFILE_STORE = 'profile';
+const BACKUP_STORES = [QUOTES_STORE, CLIENTS_STORE, PROFILE_STORE] as const;
+const QUOTE_STATUSES: QuoteStatus[] = ['draft', 'sent', 'accepted', 'rejected', 'expired'];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isString(value: unknown, maxLength: number): value is string {
+    return typeof value === 'string' && value.length <= maxLength;
+}
+
+function isTimestamp(value: unknown): value is string {
+    return typeof value === 'string' && Number.isFinite(Date.parse(value));
+}
+
+function isBusinessProfile(value: unknown): value is BusinessProfile {
+    return isRecord(value) &&
+        value.id === 'business-profile' &&
+        isString(value.businessName, 100) &&
+        isString(value.ownerName, 100) &&
+        isString(value.phone, 30) &&
+        isString(value.email, 150);
+}
+
+function isQuoteClient(value: unknown): value is QuoteClient {
+    return isRecord(value) &&
+        isString(value.id, 100) && value.id.length > 0 &&
+        isString(value.name, 100) && value.name.trim().length > 0 &&
+        isString(value.phone, 30) &&
+        isString(value.email, 150) &&
+        isTimestamp(value.createdAt);
+}
+
+function isQuoteItem(value: unknown): value is QuoteItem {
+    return isRecord(value) &&
+        isString(value.id, 100) && value.id.length > 0 &&
+        isString(value.description, 150) && value.description.trim().length > 0 &&
+        typeof value.quantity === 'number' && Number.isFinite(value.quantity) && value.quantity > 0 &&
+        typeof value.unitPrice === 'number' && Number.isFinite(value.unitPrice) && value.unitPrice >= 0;
+}
+
+function isQuote(value: unknown): value is Quote {
+    return isRecord(value) &&
+        isString(value.id, 100) && value.id.length > 0 &&
+        isString(value.number, 100) && value.number.length > 0 &&
+        isString(value.title, 150) &&
+        isString(value.clientId, 100) && value.clientId.length > 0 &&
+        isString(value.clientName, 100) && value.clientName.length > 0 &&
+        Array.isArray(value.items) && value.items.length > 0 && value.items.length <= 30 &&
+        value.items.every(isQuoteItem) &&
+        new Set(value.items.map(item => item.id)).size === value.items.length &&
+        typeof value.discountPercent === 'number' && Number.isFinite(value.discountPercent) &&
+        value.discountPercent >= 0 && value.discountPercent <= 100 &&
+        typeof value.taxPercent === 'number' && Number.isFinite(value.taxPercent) &&
+        value.taxPercent >= 0 && value.taxPercent <= 100 &&
+        typeof value.status === 'string' && QUOTE_STATUSES.includes(value.status as QuoteStatus) &&
+        isString(value.notes, 1000) &&
+        isTimestamp(value.createdAt) &&
+        isTimestamp(value.updatedAt);
+}
+
+export function parseCotizaFacilBackup(json: string): CotizaFacilBackup {
+    let value: unknown;
+    try {
+        value = JSON.parse(json);
+    } catch {
+        throw new Error('El archivo no contiene un JSON válido.');
+    }
+
+    if (!isRecord(value) ||
+        (value.formatVersion !== undefined && value.formatVersion !== 1) ||
+        !isBusinessProfile(value.profile) ||
+        !Array.isArray(value.clients) || value.clients.length > 10_000 ||
+        !value.clients.every(isQuoteClient) ||
+        !Array.isArray(value.quotes) || value.quotes.length > 10_000 ||
+        !value.quotes.every(isQuote)) {
+        throw new Error('El archivo no es un respaldo válido de Cotiza Fácil.');
+    }
+
+    const clientIds = value.clients.map(client => client.id);
+    const quoteIds = value.quotes.map(quote => quote.id);
+    if (new Set(clientIds).size !== clientIds.length || new Set(quoteIds).size !== quoteIds.length) {
+        throw new Error('El respaldo contiene identificadores duplicados.');
+    }
+
+    return {
+        formatVersion: 1,
+        profile: value.profile,
+        clients: value.clients,
+        quotes: value.quotes,
+    };
+}
 
 function requestResult<T>(request: IDBRequest<T>): Promise<T> {
     return new Promise((resolve, reject) => {
@@ -140,6 +239,38 @@ async function removeRecord(storeName: string, id: string): Promise<void> {
     }
 }
 
+async function replaceAllRecords(backup: CotizaFacilBackup): Promise<void> {
+    const database = await openDatabase();
+    try {
+        const transaction = database.transaction([...BACKUP_STORES], 'readwrite');
+        const done = transactionResult(transaction);
+        const quotesStore = transaction.objectStore(QUOTES_STORE);
+        const clientsStore = transaction.objectStore(CLIENTS_STORE);
+        const profileStore = transaction.objectStore(PROFILE_STORE);
+        quotesStore.clear();
+        clientsStore.clear();
+        profileStore.clear();
+        backup.quotes.forEach(quote => quotesStore.put(quote));
+        backup.clients.forEach(client => clientsStore.put(client));
+        profileStore.put(backup.profile);
+        await done;
+    } finally {
+        database.close();
+    }
+}
+
+async function clearAllRecords(): Promise<void> {
+    const database = await openDatabase();
+    try {
+        const transaction = database.transaction([...BACKUP_STORES], 'readwrite');
+        const done = transactionResult(transaction);
+        BACKUP_STORES.forEach(storeName => transaction.objectStore(storeName).clear());
+        await done;
+    } finally {
+        database.close();
+    }
+}
+
 export function calculateQuoteTotals(
     items: QuoteItem[],
     discountPercent: number,
@@ -162,6 +293,8 @@ export const cotizaFacilStore = {
     deleteQuote: (id: string) => removeRecord(QUOTES_STORE, id),
     getClients: () => readAll<QuoteClient>(CLIENTS_STORE),
     saveClient: (client: QuoteClient) => writeRecord(CLIENTS_STORE, client),
+    restoreBackup: replaceAllRecords,
+    clearAll: clearAllRecords,
     getProfile: async (): Promise<BusinessProfile | undefined> => {
         const database = await openDatabase();
         try {

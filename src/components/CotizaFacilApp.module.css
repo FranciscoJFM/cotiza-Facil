@@ -153,6 +153,14 @@
 .backupCard { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .8rem; margin-top: 1rem; border: 1px solid var(--cf-line); border-radius: .9rem; background: #fff; padding: 1rem; }
 .backupCard h2 { font-size: .96rem; font-weight: 800; }
 .backupCard p { max-width: 44ch; margin-top: .25rem; color: var(--cf-muted); font-size: .8rem; line-height: 1.45; }
+.backupActions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.visuallyHidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
+.dangerCard { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .8rem; margin-top: .75rem; border: 1px solid #f0c7c3; border-radius: .9rem; background: #fff; padding: 1rem; }
+.dangerCard h2 { color: #8e2c25; font-size: .96rem; font-weight: 800; }
+.dangerCard p { max-width: 44ch; margin-top: .25rem; color: var(--cf-muted); font-size: .8rem; line-height: 1.45; }
+.dangerButton { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; gap: .45rem; border: 1px solid #e3b1ac; border-radius: .65rem; background: #fff7f6; color: #8e2c25; padding: .6rem .8rem; font-size: .83rem; font-weight: 750; }
+.privacyLink { margin-top: .85rem; font-size: .82rem; }
+.privacyLink a { color: var(--cf-green-dark); font-weight: 700; }
 
 .formSectionHeading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-top: .25rem; }
 .formSectionHeading h2 { font-size: 1.05rem; font-weight: 800; }
