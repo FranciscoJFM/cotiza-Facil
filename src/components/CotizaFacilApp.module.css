@@ -119,7 +119,10 @@
 .quoteActions { display: flex; overflow-x: auto; gap: .1rem; border-top: 1px solid #edf0f5; padding: .28rem .4rem; scrollbar-width: thin; }
 .quoteActions button, .quoteActions a { display: inline-flex; min-height: 39px; flex: 0 0 auto; align-items: center; justify-content: center; gap: .27rem; border: 0; border-radius: .5rem; background: transparent; color: #526074; padding: .3rem .47rem; font-size: .72rem; font-weight: 650; }
 .quoteActions button:hover, .quoteActions a:hover { background: #f0f5f3; color: var(--cf-green-dark); }
+.quoteActions button:disabled { cursor: not-allowed; opacity: .42; }
+.quoteActions button:disabled:hover { background: transparent; color: #526074; }
 .quoteActions .deleteAction { color: #a3312c; }
+.shareHint { margin: 0; border-top: 1px solid #edf0f5; padding: .45rem .75rem .55rem; color: #657185; font-size: .72rem; }
 
 .storageHint, .paymentNote { margin-top: 1rem; color: var(--cf-muted); font-size: .78rem; line-height: 1.5; }
 .emptyState { display: grid; min-height: 150px; place-content: center; justify-items: center; gap: .65rem; border: 1px dashed #cbd6e3; border-radius: .9rem; background: #fff; color: var(--cf-muted); padding: 1.2rem; text-align: center; }

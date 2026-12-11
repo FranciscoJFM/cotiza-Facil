@@ -145,13 +145,10 @@ function draftFromQuote(quote: Quote): QuoteDraft {
     };
 }
 
-function quoteMessage(quote: Quote, profile: BusinessProfile, includeAttachmentReminder = false): string {
+function quoteMessage(quote: Quote, profile: BusinessProfile): string {
     const total = calculateQuoteTotals(quote.items, quote.discountPercent, quote.taxPercent).total;
     const business = profile.businessName.trim() || profile.ownerName.trim() || 'Mi negocio';
-    const reminder = includeAttachmentReminder
-        ? ' Por favor, adjunta el PDF de la cotización que se acaba de descargar antes de enviar este mensaje.'
-        : '';
-    return `Hola ${quote.clientName}, te comparto la cotización ${quote.number} de ${business}: ${quote.title}. Total: ${money(total)}.${reminder}`;
+    return `Hola ${quote.clientName}, te comparto la cotización ${quote.number} de ${business}: ${quote.title}. Total: ${money(total)}.`;
 }
 
 function whatsappPhone(phone: string): string {
@@ -195,6 +192,7 @@ function QuoteCard({
     onDelete,
     onShare,
     onDownloadPdf,
+    pdfDownloaded,
 }: {
     quote: Quote;
     onEdit: (quote: Quote) => void;
@@ -202,6 +200,7 @@ function QuoteCard({
     onDelete: (quote: Quote) => void;
     onShare: (quote: Quote) => void;
     onDownloadPdf: (quote: Quote) => void;
+    pdfDownloaded: boolean;
 }) {
     const total = calculateQuoteTotals(quote.items, quote.discountPercent, quote.taxPercent).total;
 
@@ -221,12 +220,17 @@ function QuoteCard({
                 <button
                     type="button"
                     aria-label={`Compartir ${quote.title} por WhatsApp`}
+                    disabled={!pdfDownloaded}
+                    title={pdfDownloaded ? 'Abrir WhatsApp' : 'Primero descarga el PDF'}
                     onClick={() => onShare(quote)}
                 ><Share2 size={17} />WhatsApp</button>
                 <button type="button" aria-label={`Descargar PDF de ${quote.title}`} onClick={() => onDownloadPdf(quote)}><Printer size={17} />PDF</button>
                 <button type="button" aria-label={`Duplicar ${quote.title}`} onClick={() => onDuplicate(quote)}><Copy size={17} />Duplicar</button>
                 <button type="button" className={styles.deleteAction} aria-label={`Eliminar ${quote.title}`} onClick={() => onDelete(quote)}><Trash2 size={17} />Eliminar</button>
             </div>
+            <p className={styles.shareHint}>{pdfDownloaded
+                ? 'PDF descargado: abre WhatsApp y adjúntalo manualmente.'
+                : 'Descarga el PDF para habilitar el botón de WhatsApp.'}</p>
         </article>
     );
 }
@@ -246,6 +250,7 @@ export default function CotizaFacilApp() {
     const [busyCount, setBusyCount] = useState(0);
     const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
     const [autoBackupAt, setAutoBackupAt] = useState('');
+    const [downloadedQuoteIds, setDownloadedQuoteIds] = useState<Set<string>>(() => new Set());
     const backupInput = useRef<HTMLInputElement>(null);
     const online = useSyncExternalStore(subscribeToConnection, getConnectionState, () => true);
     const isStandalone = useSyncExternalStore(subscribeToStandalone, getStandaloneState, () => false);
@@ -537,18 +542,6 @@ export default function CotizaFacilApp() {
         }
     }
 
-    async function markAsSent(quote: Quote): Promise<boolean> {
-        if (quote.status === 'sent') return true;
-        try {
-            await cotizaFacilStore.saveQuote({ ...quote, status: 'sent', updatedAt: new Date().toISOString() });
-            await refreshQuotes();
-            return true;
-        } catch (saveError) {
-            setError(saveError instanceof Error ? saveError.message : 'No se pudo actualizar el estado de la cotización.');
-            return false;
-        }
-    }
-
     function exportBackup() {
         const file = new File([createBackupPayload(profile, clients, quotes)], `cotiza-facil-respaldo-${dateKey(new Date())}.json`, {
             type: 'application/json',
@@ -587,7 +580,8 @@ export default function CotizaFacilApp() {
         try {
             const blob = createQuotePdf(quote, profile);
             downloadFile(new File([blob], `cotizacion-${quote.number}.pdf`, { type: 'application/pdf' }));
-            setNotice('PDF de la cotización descargado.');
+            setDownloadedQuoteIds(current => new Set(current).add(quote.id));
+            setNotice('PDF descargado. Ya puedes abrir WhatsApp y adjuntarlo manualmente.');
         } catch (pdfError) {
             setError(pdfError instanceof Error ? pdfError.message : 'No se pudo generar el PDF.');
         }
@@ -595,30 +589,14 @@ export default function CotizaFacilApp() {
 
     async function shareQuote(quote: Quote) {
         try {
-            const clientPhone = clients.find(client => client.id === quote.clientId)?.phone ?? '';
-            const file = new File([createQuotePdf(quote, profile)], `cotizacion-${quote.number}.pdf`, { type: 'application/pdf' });
-            if (typeof navigator.share === 'function') {
-                try {
-                    await navigator.share({
-                        title: `Cotización ${quote.number}`,
-                        files: [file],
-                    });
-                    if (await markAsSent(quote)) {
-                        setNotice('PDF compartido correctamente.');
-                    }
-                    return;
-                } catch (shareError) {
-                    if (shareError instanceof DOMException && shareError.name === 'AbortError') return;
-                    // Some Android/TWA versions incorrectly return false from canShare()
-                    // even though their native share menu accepts PDF files. Attempting the
-                    // share directly above preserves the attachment on those devices.
-                }
+            if (!downloadedQuoteIds.has(quote.id)) {
+                setNotice('Primero descarga el PDF para habilitar WhatsApp.');
+                return;
             }
-
-            downloadFile(file);
+            const clientPhone = clients.find(client => client.id === quote.clientId)?.phone ?? '';
             const phone = whatsappPhone(clientPhone);
-            setNotice('PDF descargado. WhatsApp se abrirá para que adjuntes el archivo antes de enviar el mensaje.');
-            window.location.assign(`https://wa.me/${phone}?text=${encodeURIComponent(quoteMessage(quote, profile, true))}`);
+            setNotice('Adjunta manualmente en WhatsApp el PDF que descargaste.');
+            window.location.assign(`https://wa.me/${phone}?text=${encodeURIComponent(quoteMessage(quote, profile))}`);
         } catch (shareError) {
             if (shareError instanceof DOMException && shareError.name === 'AbortError') return;
             setError(shareError instanceof Error ? shareError.message : 'No se pudo compartir la cotización.');
@@ -768,6 +746,7 @@ export default function CotizaFacilApp() {
                                     onDelete={quoteToDelete => void withLoader(() => deleteQuote(quoteToDelete))}
                                     onShare={quoteToShare => void withLoader(() => shareQuote(quoteToShare))}
                                     onDownloadPdf={quoteToDownload => void withLoader(() => downloadQuotePdf(quoteToDownload))}
+                                    pdfDownloaded={downloadedQuoteIds.has(quote.id)}
                                     />)}</div>
                             )}
                         </section>
@@ -781,6 +760,7 @@ export default function CotizaFacilApp() {
                             onDelete={quoteToDelete => void withLoader(() => deleteQuote(quoteToDelete))}
                             onShare={quoteToShare => void withLoader(() => shareQuote(quoteToShare))}
                             onDownloadPdf={quoteToDownload => void withLoader(() => downloadQuotePdf(quoteToDownload))}
+                            pdfDownloaded={downloadedQuoteIds.has(quote.id)}
                             />)}</div>}
                     </>}
 
