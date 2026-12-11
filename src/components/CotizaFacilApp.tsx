@@ -145,12 +145,6 @@ function draftFromQuote(quote: Quote): QuoteDraft {
     };
 }
 
-function quoteMessage(quote: Quote, profile: BusinessProfile): string {
-    const total = calculateQuoteTotals(quote.items, quote.discountPercent, quote.taxPercent).total;
-    const business = profile.businessName.trim() || profile.ownerName.trim() || 'Mi negocio';
-    return `Hola ${quote.clientName}, te comparto la cotización ${quote.number} de ${business}: ${quote.title}. Total: ${money(total)}.`;
-}
-
 function whatsappPhone(phone: string): string {
     const digits = phone.replace(/\D/g, '');
     return digits.length === 10 ? `52${digits}` : digits;
@@ -592,32 +586,27 @@ export default function CotizaFacilApp() {
 
     async function shareQuote(quote: Quote) {
         try {
-            const clientPhone = clients.find(client => client.id === quote.clientId)?.phone ?? '';
             const file = new File([createQuotePdf(quote, profile)], `cotizacion-${quote.number}.pdf`, { type: 'application/pdf' });
-            if (canShareFiles([file])) {
+            if (typeof navigator.share === 'function') {
                 try {
                     await navigator.share({
                         title: `Cotización ${quote.number}`,
-                        text: quoteMessage(quote, profile),
                         files: [file],
                     });
                     if (await markAsSent(quote)) {
-                        setNotice('Cotización compartida; puedes elegir WhatsApp en el menú de compartir.');
+                        setNotice('PDF compartido correctamente.');
                     }
                     return;
                 } catch (shareError) {
                     if (shareError instanceof DOMException && shareError.name === 'AbortError') return;
-                    // Some Android WebViews report file sharing as supported but reject it
-                    // with NotAllowedError. Fall through to the WhatsApp-safe alternative.
+                    // Some Android/TWA versions incorrectly return false from canShare()
+                    // even though their native share menu accepts PDF files. Attempting the
+                    // share directly above preserves the attachment on those devices.
                 }
             }
 
             downloadFile(file);
-            const phone = whatsappPhone(clientPhone);
-            if (await markAsSent(quote)) {
-                setNotice('PDF descargado. Adjunta el archivo en WhatsApp para enviarlo junto con el mensaje.');
-            }
-            window.location.assign(`https://wa.me/${phone}?text=${encodeURIComponent(quoteMessage(quote, profile))}`);
+            setNotice('Este dispositivo no permitió compartir el archivo. El PDF se descargó para que puedas adjuntarlo en WhatsApp.');
         } catch (shareError) {
             if (shareError instanceof DOMException && shareError.name === 'AbortError') return;
             setError(shareError instanceof Error ? shareError.message : 'No se pudo compartir la cotización.');
