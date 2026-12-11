@@ -595,23 +595,29 @@ export default function CotizaFacilApp() {
             const clientPhone = clients.find(client => client.id === quote.clientId)?.phone ?? '';
             const file = new File([createQuotePdf(quote, profile)], `cotizacion-${quote.number}.pdf`, { type: 'application/pdf' });
             if (canShareFiles([file])) {
-                await navigator.share({
-                    title: `Cotización ${quote.number}`,
-                    text: quoteMessage(quote, profile),
-                    files: [file],
-                });
-                if (await markAsSent(quote)) {
-                    setNotice('Cotización compartida; puedes elegir WhatsApp en el menú de compartir.');
+                try {
+                    await navigator.share({
+                        title: `Cotización ${quote.number}`,
+                        text: quoteMessage(quote, profile),
+                        files: [file],
+                    });
+                    if (await markAsSent(quote)) {
+                        setNotice('Cotización compartida; puedes elegir WhatsApp en el menú de compartir.');
+                    }
+                    return;
+                } catch (shareError) {
+                    if (shareError instanceof DOMException && shareError.name === 'AbortError') return;
+                    // Some Android WebViews report file sharing as supported but reject it
+                    // with NotAllowedError. Fall through to the WhatsApp-safe alternative.
                 }
-                return;
             }
 
             downloadFile(file);
             const phone = whatsappPhone(clientPhone);
-            window.open(`https://wa.me/${phone}?text=${encodeURIComponent(quoteMessage(quote, profile))}`, '_blank', 'noopener,noreferrer');
             if (await markAsSent(quote)) {
                 setNotice('PDF descargado. Adjunta el archivo en WhatsApp para enviarlo junto con el mensaje.');
             }
+            window.location.assign(`https://wa.me/${phone}?text=${encodeURIComponent(quoteMessage(quote, profile))}`);
         } catch (shareError) {
             if (shareError instanceof DOMException && shareError.name === 'AbortError') return;
             setError(shareError instanceof Error ? shareError.message : 'No se pudo compartir la cotización.');
