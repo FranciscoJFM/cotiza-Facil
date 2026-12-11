@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.franciscojfm.cotizafacil",
+      "sha256_cert_fingerprints": [
+        "0F:79:23:FB:4C:7F:55:D4:7A:EA:54:30:51:FF:0C:3C:67:84:A9:10:6A:4E:53:68:31:BA:3A:DA:AA:80:12:62"
+      ]
+    }
+  }
+]

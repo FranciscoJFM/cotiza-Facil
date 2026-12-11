@@ -6,3 +6,11 @@ out/
 *.tsbuildinfo
 .DS_Store
 .vercel
+/android/.gradle/
+/android/app/build/
+/android/build/
+/android/local.properties
+/android/android.keystore
+/android/app-release-*.aab
+/android/app-release-*.apk
+/android/app-release-*.apk.idsig

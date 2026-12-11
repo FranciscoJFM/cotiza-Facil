@@ -34,7 +34,11 @@ The app does not collect card data, connect to Firebase, or call Mercado Pago. C
 
 ## Mobile and Google Play status
 
-The app is responsive and installable as a PWA, but it does **not** yet produce an Android App Bundle (`.aab`) and is not ready to submit to Google Play. A store release needs a separately configured Android wrapper, a production HTTPS domain and hosting decision, app identity/assets, a support contact, privacy disclosures, Android device testing, and Google Play testing/review requirements for the account type. Confirm the hosting provider's commercial-use terms before launch.
+The app is responsive and installable as a PWA. An Android Trusted Web Activity project is generated in `android/` for package `com.franciscojfm.cotizafacil`, targeting API 36. Build from that directory with Bubblewrap 1.28.1 (`bubblewrap build`); the signed bundle is written to `android/app-release-bundle.aab`.
+
+The upload keystore is `android/android.keystore` and is intentionally excluded from Git. Its password is in the macOS login Keychain under service `com.franciscojfm.cotizafacil.upload.v1`; keep a secure backup of both the keystore and its password. Do not lose or replace this key. `public/.well-known/assetlinks.json` currently contains its SHA-256 certificate fingerprint. After enabling Play App Signing, add the Play Console app-signing certificate fingerprint there as well; the upload key and Play app-signing key may differ.
+
+Before release, verify the live Digital Asset Links association, test the AAB on Android, complete Play Console declarations and store listing, and confirm the hosting provider's commercial-use terms.
 
 Google Play currently requires personal developer accounts created after November 13, 2023 to run a closed test with at least 12 opted-in testers continuously for 14 days before applying for production access. This cannot be shortened by uploading an AAB. Internal testing may be possible earlier, depending on account and app setup. Check the current Play Console dashboard and official requirements before making a launch promise.
 
