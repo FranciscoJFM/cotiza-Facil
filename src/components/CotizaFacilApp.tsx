@@ -9,6 +9,8 @@ import {
     FilePlus2,
     FileText,
     House,
+    LoaderCircle,
+    Mail,
     Pencil,
     Plus,
     Printer,
@@ -30,6 +32,7 @@ import {
     type QuoteItem,
     type QuoteStatus,
 } from '@/lib/cotizaFacil';
+import { createQuotePdf } from '@/lib/quotePdf';
 import styles from './CotizaFacilApp.module.css';
 
 type View = 'home' | 'quotes' | 'clients' | 'profile' | 'editor';
@@ -67,6 +70,8 @@ const STATUS_LABELS: Record<QuoteStatus, string> = {
 };
 const CURRENCY = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
 const MAX_BACKUP_FILE_SIZE = 10 * 1024 * 1024;
+const AUTO_BACKUP_KEY = 'cotiza-facil-auto-backup';
+const AUTO_BACKUP_HOUR = 4;
 
 function subscribeToConnection(onChange: () => void): () => void {
     window.addEventListener('online', onChange);
@@ -79,6 +84,17 @@ function subscribeToConnection(onChange: () => void): () => void {
 
 function getConnectionState(): boolean {
     return navigator.onLine;
+}
+
+function subscribeToStandalone(onChange: () => void): () => void {
+    const query = window.matchMedia('(display-mode: standalone)');
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+}
+
+function getStandaloneState(): boolean {
+    return window.matchMedia('(display-mode: standalone)').matches ||
+        ('standalone' in navigator && Boolean(navigator.standalone));
 }
 
 function money(value: number): string {
@@ -140,28 +156,51 @@ function whatsappPhone(phone: string): string {
     return digits.length === 10 ? `52${digits}` : digits;
 }
 
+function dateKey(date: Date): string {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function createBackupPayload(profile: BusinessProfile, clients: QuoteClient[], quotes: Quote[]): string {
+    return JSON.stringify({
+        formatVersion: 1,
+        exportedAt: new Date().toISOString(),
+        profile,
+        clients,
+        quotes,
+    }, null, 2);
+}
+
+function downloadFile(file: File): void {
+    const url = URL.createObjectURL(file);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = file.name;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function canShareFiles(files: File[]): boolean {
+    return typeof navigator.share === 'function' &&
+        typeof navigator.canShare === 'function' &&
+        navigator.canShare({ files });
+}
+
 function QuoteCard({
     quote,
     onEdit,
     onDuplicate,
     onDelete,
-    onPrint,
-    onMarkSent,
-    clientPhone,
-    profile,
+    onShare,
+    onDownloadPdf,
 }: {
     quote: Quote;
     onEdit: (quote: Quote) => void;
     onDuplicate: (quote: Quote) => void;
     onDelete: (quote: Quote) => void;
-    onPrint: (quote: Quote) => void;
-    onMarkSent: (quote: Quote) => void;
-    clientPhone: string;
-    profile: BusinessProfile;
+    onShare: (quote: Quote) => void;
+    onDownloadPdf: (quote: Quote) => void;
 }) {
     const total = calculateQuoteTotals(quote.items, quote.discountPercent, quote.taxPercent).total;
-    const phone = whatsappPhone(clientPhone);
-    const whatsappUrl = `https://wa.me/${phone}?text=${encodeURIComponent(quoteMessage(quote, profile))}`;
 
     return (
         <article className={styles.quoteCard}>
@@ -176,14 +215,12 @@ function QuoteCard({
             </button>
             <div className={styles.quoteActions}>
                 <button type="button" aria-label={`Editar ${quote.title}`} onClick={() => onEdit(quote)}><Pencil size={17} />Editar</button>
-                <a
-                    href={whatsappUrl}
-                    target="_blank"
-                    rel="noreferrer"
+                <button
+                    type="button"
                     aria-label={`Compartir ${quote.title} por WhatsApp`}
-                    onClick={() => onMarkSent(quote)}
-                ><Share2 size={17} />WhatsApp</a>
-                <button type="button" aria-label={`Imprimir ${quote.title} o guardar PDF`} onClick={() => onPrint(quote)}><Printer size={17} />PDF</button>
+                    onClick={() => onShare(quote)}
+                ><Share2 size={17} />WhatsApp</button>
+                <button type="button" aria-label={`Descargar PDF de ${quote.title}`} onClick={() => onDownloadPdf(quote)}><Printer size={17} />PDF</button>
                 <button type="button" aria-label={`Duplicar ${quote.title}`} onClick={() => onDuplicate(quote)}><Copy size={17} />Duplicar</button>
                 <button type="button" className={styles.deleteAction} aria-label={`Eliminar ${quote.title}`} onClick={() => onDelete(quote)}><Trash2 size={17} />Eliminar</button>
             </div>
@@ -198,14 +235,17 @@ export default function CotizaFacilApp() {
     const [view, setView] = useState<View>('home');
     const [draft, setDraft] = useState<QuoteDraft>(() => blankDraft());
     const [clientDraft, setClientDraft] = useState({ name: '', phone: '', email: '' });
+    const [editingClientId, setEditingClientId] = useState<string | null>(null);
     const [showClientForm, setShowClientForm] = useState(false);
     const [error, setError] = useState('');
     const [notice, setNotice] = useState('');
     const [loading, setLoading] = useState(true);
+    const [busyCount, setBusyCount] = useState(0);
     const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
-    const [printQuote, setPrintQuote] = useState<Quote | null>(null);
+    const [autoBackupAt, setAutoBackupAt] = useState('');
     const backupInput = useRef<HTMLInputElement>(null);
     const online = useSyncExternalStore(subscribeToConnection, getConnectionState, () => true);
+    const isStandalone = useSyncExternalStore(subscribeToStandalone, getStandaloneState, () => false);
 
     useEffect(() => {
         let mounted = true;
@@ -250,15 +290,60 @@ export default function CotizaFacilApp() {
     }, []);
 
     useEffect(() => {
-        if (!printQuote) return;
-        const timeout = window.setTimeout(() => window.print(), 150);
-        const afterPrint = () => setPrintQuote(null);
-        window.addEventListener('afterprint', afterPrint);
-        return () => {
-            window.clearTimeout(timeout);
-            window.removeEventListener('afterprint', afterPrint);
+        if (!notice) return;
+        const clearNotice = window.setTimeout(() => setNotice(''), 4500);
+        return () => window.clearTimeout(clearNotice);
+    }, [notice]);
+
+    useEffect(() => {
+        if (loading) return;
+
+        const checkAutoBackup = () => {
+            const now = new Date();
+            const stored = localStorage.getItem(AUTO_BACKUP_KEY);
+            if (stored) {
+                try {
+                    const parsed: unknown = JSON.parse(stored);
+                    if (typeof parsed === 'object' && parsed !== null && 'createdAt' in parsed &&
+                        typeof parsed.createdAt === 'string') {
+                        setAutoBackupAt(parsed.createdAt);
+                        if (dateKey(new Date(parsed.createdAt)) === dateKey(now)) return;
+                    }
+                } catch {
+                    throw new Error('No se pudo leer el respaldo automático guardado.');
+                }
+            }
+            if (now.getHours() < AUTO_BACKUP_HOUR) return;
+            const createdAt = now.toISOString();
+            localStorage.setItem(AUTO_BACKUP_KEY, JSON.stringify({
+                createdAt,
+                payload: createBackupPayload(profile, clients, quotes),
+            }));
+            setAutoBackupAt(createdAt);
         };
-    }, [printQuote]);
+
+        const delayToNextBackup = () => {
+            const nextBackup = new Date();
+            nextBackup.setHours(AUTO_BACKUP_HOUR, 0, 0, 0);
+            if (nextBackup <= new Date()) nextBackup.setDate(nextBackup.getDate() + 1);
+            return nextBackup.getTime() - Date.now();
+        };
+
+        try {
+            checkAutoBackup();
+        } catch (backupError) {
+            const message = backupError instanceof Error ? backupError.message : 'No se pudo guardar el respaldo automático.';
+            window.setTimeout(() => setError(message), 0);
+        }
+        const timer = window.setTimeout(() => {
+            try {
+                checkAutoBackup();
+            } catch (backupError) {
+                setError(backupError instanceof Error ? backupError.message : 'No se pudo guardar el respaldo automático.');
+            }
+        }, delayToNextBackup());
+        return () => window.clearTimeout(timer);
+    }, [clients, loading, profile, quotes]);
 
     const monthQuotes = useMemo(() => {
         const now = new Date();
@@ -277,6 +362,15 @@ export default function CotizaFacilApp() {
     async function refreshQuotes() {
         const savedQuotes = await cotizaFacilStore.getQuotes();
         setQuotes(savedQuotes.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+    }
+
+    async function withLoader<T>(action: () => Promise<T>): Promise<T> {
+        setBusyCount(count => count + 1);
+        try {
+            return await action();
+        } finally {
+            setBusyCount(count => Math.max(0, count - 1));
+        }
     }
 
     function openEditor(quote?: Quote) {
@@ -356,20 +450,45 @@ export default function CotizaFacilApp() {
         event.preventDefault();
         setError('');
         const client: QuoteClient = {
-            id: newId(),
+            id: editingClientId ?? newId(),
             name: clientDraft.name.trim(),
             phone: clientDraft.phone.trim(),
             email: clientDraft.email.trim(),
-            createdAt: new Date().toISOString(),
+            createdAt: clients.find(entry => entry.id === editingClientId)?.createdAt ?? new Date().toISOString(),
         };
         try {
             await cotizaFacilStore.saveClient(client);
-            setClients(current => [...current, client].sort((a, b) => a.name.localeCompare(b.name, 'es')));
+            setClients(current => [...current.filter(entry => entry.id !== client.id), client]
+                .sort((a, b) => a.name.localeCompare(b.name, 'es')));
             setClientDraft({ name: '', phone: '', email: '' });
+            setEditingClientId(null);
             setShowClientForm(false);
-            setNotice('Cliente guardado en este dispositivo.');
+            setNotice(editingClientId ? 'Cliente actualizado.' : 'Cliente guardado en este dispositivo.');
         } catch (saveError) {
             setError(saveError instanceof Error ? saveError.message : 'No se pudo guardar el cliente.');
+        }
+    }
+
+    function editClient(client: QuoteClient) {
+        setEditingClientId(client.id);
+        setClientDraft({ name: client.name, phone: client.phone, email: client.email });
+        setShowClientForm(true);
+        setError('');
+        setNotice('');
+    }
+
+    async function deleteClient(client: QuoteClient) {
+        const linkedQuotes = quotes.filter(quote => quote.clientId === client.id).length;
+        const detail = linkedQuotes
+            ? ` ${linkedQuotes} cotización(es) guardada(s) conservarán los datos del cliente.`
+            : '';
+        if (!window.confirm(`¿Eliminar a "${client.name}"?${detail}`)) return;
+        try {
+            await cotizaFacilStore.deleteClient(client.id);
+            setClients(current => current.filter(entry => entry.id !== client.id));
+            setNotice('Cliente eliminado.');
+        } catch (deleteError) {
+            setError(deleteError instanceof Error ? deleteError.message : 'No se pudo eliminar el cliente.');
         }
     }
 
@@ -415,32 +534,109 @@ export default function CotizaFacilApp() {
         }
     }
 
-    async function markAsSent(quote: Quote) {
-        if (quote.status === 'sent') return;
+    async function markAsSent(quote: Quote): Promise<boolean> {
+        if (quote.status === 'sent') return true;
         try {
             await cotizaFacilStore.saveQuote({ ...quote, status: 'sent', updatedAt: new Date().toISOString() });
             await refreshQuotes();
+            return true;
         } catch (saveError) {
             setError(saveError instanceof Error ? saveError.message : 'No se pudo actualizar el estado de la cotización.');
+            return false;
         }
     }
 
     function exportBackup() {
-        const backup = {
-            formatVersion: 1,
-            exportedAt: new Date().toISOString(),
-            profile,
-            clients,
-            quotes,
-        };
-        const file = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
-        const url = URL.createObjectURL(file);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `cotiza-facil-respaldo-${new Date().toISOString().slice(0, 10)}.json`;
-        link.click();
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        const file = new File([createBackupPayload(profile, clients, quotes)], `cotiza-facil-respaldo-${dateKey(new Date())}.json`, {
+            type: 'application/json',
+        });
+        downloadFile(file);
         setNotice('Respaldo descargado. Guárdalo en un lugar seguro.');
+    }
+
+    async function shareBackupByEmail() {
+        const file = new File([createBackupPayload(profile, clients, quotes)], `cotiza-facil-respaldo-${dateKey(new Date())}.json`, {
+            type: 'application/json',
+        });
+        if (canShareFiles([file])) {
+            try {
+                await navigator.share({
+                    title: 'Respaldo de Cotiza Fácil',
+                    text: 'Respaldo de mis cotizaciones, clientes y datos del negocio.',
+                    files: [file],
+                });
+                setNotice('El respaldo se compartió.');
+                return;
+            } catch (shareError) {
+                if (shareError instanceof DOMException && shareError.name === 'AbortError') return;
+                setError(shareError instanceof Error ? shareError.message : 'No se pudo compartir el respaldo.');
+                return;
+            }
+        }
+        downloadFile(file);
+        const subject = encodeURIComponent('Respaldo de Cotiza Fácil');
+        const body = encodeURIComponent('Adjunta a este correo el archivo de respaldo que se acaba de descargar.');
+        window.location.href = `mailto:?subject=${subject}&body=${body}`;
+        setNotice('Adjunta el archivo descargado al correo antes de enviarlo.');
+    }
+
+    async function downloadQuotePdf(quote: Quote) {
+        try {
+            const blob = createQuotePdf(quote, profile);
+            downloadFile(new File([blob], `cotizacion-${quote.number}.pdf`, { type: 'application/pdf' }));
+            setNotice('PDF de la cotización descargado.');
+        } catch (pdfError) {
+            setError(pdfError instanceof Error ? pdfError.message : 'No se pudo generar el PDF.');
+        }
+    }
+
+    async function shareQuote(quote: Quote) {
+        try {
+            const clientPhone = clients.find(client => client.id === quote.clientId)?.phone ?? '';
+            const file = new File([createQuotePdf(quote, profile)], `cotizacion-${quote.number}.pdf`, { type: 'application/pdf' });
+            if (canShareFiles([file])) {
+                await navigator.share({
+                    title: `Cotización ${quote.number}`,
+                    text: quoteMessage(quote, profile),
+                    files: [file],
+                });
+                if (await markAsSent(quote)) {
+                    setNotice('Cotización compartida; puedes elegir WhatsApp en el menú de compartir.');
+                }
+                return;
+            }
+
+            downloadFile(file);
+            const phone = whatsappPhone(clientPhone);
+            window.open(`https://wa.me/${phone}?text=${encodeURIComponent(quoteMessage(quote, profile))}`, '_blank', 'noopener,noreferrer');
+            if (await markAsSent(quote)) {
+                setNotice('PDF descargado. Adjunta el archivo en WhatsApp para enviarlo junto con el mensaje.');
+            }
+        } catch (shareError) {
+            if (shareError instanceof DOMException && shareError.name === 'AbortError') return;
+            setError(shareError instanceof Error ? shareError.message : 'No se pudo compartir la cotización.');
+        }
+    }
+
+    async function restoreAutoBackup() {
+        try {
+            const stored = localStorage.getItem(AUTO_BACKUP_KEY);
+            if (!stored) throw new Error('Todavía no hay un respaldo automático disponible.');
+            const parsed: unknown = JSON.parse(stored);
+            if (typeof parsed !== 'object' || parsed === null || !('payload' in parsed) ||
+                typeof parsed.payload !== 'string' || !('createdAt' in parsed) || typeof parsed.createdAt !== 'string') {
+                throw new Error('El respaldo automático guardado no es válido.');
+            }
+            const backup = parseCotizaFacilBackup(parsed.payload);
+            if (!window.confirm(`Restaurar el respaldo automático del ${new Date(parsed.createdAt).toLocaleString('es-MX')} reemplazará los datos actuales. ¿Continuar?`)) return;
+            await cotizaFacilStore.restoreBackup(backup);
+            setQuotes(backup.quotes.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+            setClients(backup.clients.sort((a, b) => a.name.localeCompare(b.name, 'es')));
+            setProfile(backup.profile);
+            setNotice('Respaldo automático restaurado.');
+        } catch (restoreError) {
+            setError(restoreError instanceof Error ? restoreError.message : 'No se pudo restaurar el respaldo automático.');
+        }
     }
 
     async function importBackup(event: React.ChangeEvent<HTMLInputElement>) {
@@ -480,6 +676,7 @@ export default function CotizaFacilApp() {
             setClients([]);
             setProfile(EMPTY_PROFILE);
             setClientDraft({ name: '', phone: '', email: '' });
+            setEditingClientId(null);
             setShowClientForm(false);
             setNotice('Se eliminaron los datos locales de Cotiza Fácil.');
         } catch (clearError) {
@@ -509,12 +706,18 @@ export default function CotizaFacilApp() {
 
     return (
         <div id="cotiza-facil-app" className={styles.app}>
+            {loading && <div className={styles.splashScreen} role="status" aria-label="Cargando Cotiza Fácil">
+                <span className={styles.splashIcon}><CircleDollarSign size={34} aria-hidden="true" /></span>
+                <strong>Cotiza Fácil</strong>
+                <span>Tu negocio, mejor organizado</span>
+                <LoaderCircle className={styles.spinner} size={25} aria-hidden="true" />
+            </div>}
             <header className={styles.topbar}>
                 <div className={styles.brand}>
                     <span className={styles.brandIcon}><CircleDollarSign size={23} aria-hidden="true" /></span>
                     <span><strong>Cotiza Fácil</strong><small>Tu negocio, mejor organizado</small></span>
                 </div>
-                {installPrompt ? <button className={styles.installButton} type="button" onClick={() => void installApp()}>Instalar</button> : (
+                {!isStandalone && (installPrompt ? <button className={styles.installButton} type="button" onClick={() => void withLoader(installApp)}>Instalar</button> : (
                     <details className={styles.installHelp}>
                         <summary>Instalar</summary>
                         <div>
@@ -523,7 +726,7 @@ export default function CotizaFacilApp() {
                             <p><b>iPhone o iPad:</b> toca Compartir y elige “Añadir a pantalla de inicio”.</p>
                         </div>
                     </details>
-                )}
+                ))}
             </header>
 
             {!online && <div className={styles.offlineNotice} role="status"><WifiOff size={16} /> Sin conexión. Tus datos se guardan en este dispositivo.</div>}
@@ -554,9 +757,11 @@ export default function CotizaFacilApp() {
                             <div className={styles.sectionHeading}><h2>Cotizaciones recientes</h2><button type="button" onClick={() => setView('quotes')}>Ver todas</button></div>
                             {quotes.length === 0 ? <EmptyState text="Aún no tienes cotizaciones. Crea la primera para empezar." /> : (
                                 <div className={styles.quoteList}>{listedQuotes.map(quote => <QuoteCard key={quote.id} quote={quote}
-                                    onEdit={openEditor} onDuplicate={quoteToCopy => void duplicateQuote(quoteToCopy)}
-                                    onDelete={quoteToDelete => void deleteQuote(quoteToDelete)} onPrint={setPrintQuote}
-                                    onMarkSent={quoteToMark => void markAsSent(quoteToMark)} clientPhone={clients.find(client => client.id === quote.clientId)?.phone ?? ''} profile={profile} />)}</div>
+                                    onEdit={openEditor} onDuplicate={quoteToCopy => void withLoader(() => duplicateQuote(quoteToCopy))}
+                                    onDelete={quoteToDelete => void withLoader(() => deleteQuote(quoteToDelete))}
+                                    onShare={quoteToShare => void withLoader(() => shareQuote(quoteToShare))}
+                                    onDownloadPdf={quoteToDownload => void withLoader(() => downloadQuotePdf(quoteToDownload))}
+                                    />)}</div>
                             )}
                         </section>
                         <p className={styles.storageHint}>Tus datos están guardados solo en este dispositivo. Descarga un respaldo desde Perfil.</p>
@@ -565,29 +770,37 @@ export default function CotizaFacilApp() {
                     {view === 'quotes' && <>
                         <PageHeading title="Cotizaciones" description={`${quotes.length} en total`} action={<button className={styles.primaryActionSmall} type="button" onClick={() => openEditor()}><Plus size={18} />Nueva</button>} />
                         {quotes.length === 0 ? <EmptyState text="Todavía no hay cotizaciones guardadas." /> : <div className={styles.quoteList}>{listedQuotes.map(quote => <QuoteCard key={quote.id} quote={quote}
-                            onEdit={openEditor} onDuplicate={quoteToCopy => void duplicateQuote(quoteToCopy)}
-                            onDelete={quoteToDelete => void deleteQuote(quoteToDelete)} onPrint={setPrintQuote}
-                            onMarkSent={quoteToMark => void markAsSent(quoteToMark)} clientPhone={clients.find(client => client.id === quote.clientId)?.phone ?? ''} profile={profile} />)}</div>}
+                            onEdit={openEditor} onDuplicate={quoteToCopy => void withLoader(() => duplicateQuote(quoteToCopy))}
+                            onDelete={quoteToDelete => void withLoader(() => deleteQuote(quoteToDelete))}
+                            onShare={quoteToShare => void withLoader(() => shareQuote(quoteToShare))}
+                            onDownloadPdf={quoteToDownload => void withLoader(() => downloadQuotePdf(quoteToDownload))}
+                            />)}</div>}
                     </>}
 
                     {view === 'clients' && <>
-                        <PageHeading title="Clientes" description={`${clients.length} guardados`} action={<button className={styles.primaryActionSmall} type="button" onClick={() => setShowClientForm(value => !value)}><Plus size={18} />Agregar</button>} />
-                        {showClientForm && <form className={styles.formCard} onSubmit={event => void saveClient(event)}>
-                            <h2>Nuevo cliente</h2>
+                        <PageHeading title="Clientes" description={`${clients.length} guardados`} action={<button className={styles.primaryActionSmall} type="button" onClick={() => {
+                            setEditingClientId(null);
+                            setClientDraft({ name: '', phone: '', email: '' });
+                            setShowClientForm(true);
+                        }}><Plus size={18} />Agregar</button>} />
+                        {showClientForm && <form className={styles.formCard} onSubmit={event => void withLoader(() => saveClient(event))}>
+                            <h2>{editingClientId ? 'Editar cliente' : 'Nuevo cliente'}</h2>
                             <label>Nombre o negocio<input autoFocus required maxLength={100} value={clientDraft.name} onChange={event => setClientDraft(current => ({ ...current, name: event.target.value }))} /></label>
                             <label>Teléfono para WhatsApp <span>(opcional, incluye +52 si es de México)</span><input type="tel" maxLength={30} autoComplete="tel" value={clientDraft.phone} onChange={event => setClientDraft(current => ({ ...current, phone: event.target.value }))} /></label>
                             <label>Correo electrónico <span>(opcional)</span><input type="email" maxLength={150} autoComplete="email" value={clientDraft.email} onChange={event => setClientDraft(current => ({ ...current, email: event.target.value }))} /></label>
-                            <div className={styles.formActions}><button type="button" className={styles.secondaryButton} onClick={() => setShowClientForm(false)}>Cancelar</button><button type="submit" className={styles.primaryActionSmall}>Guardar cliente</button></div>
+                            <div className={styles.formActions}><button type="button" className={styles.secondaryButton} onClick={() => { setShowClientForm(false); setEditingClientId(null); setClientDraft({ name: '', phone: '', email: '' }); }}>Cancelar</button><button type="submit" className={styles.primaryActionSmall}>{editingClientId ? 'Guardar cambios' : 'Guardar cliente'}</button></div>
                         </form>}
-                        {clients.length === 0 ? <EmptyState text="Agrega tus clientes para usarlos al crear cotizaciones." /> : <div className={styles.clientList}>{clients.map(client => <article className={styles.clientCard} key={client.id}>
+                        {clients.length === 0 && !showClientForm ? <EmptyState text="Agrega tus clientes para usarlos al crear cotizaciones." /> : clients.length > 0 && <div className={styles.clientList}>{clients.map(client => <article className={styles.clientCard} key={client.id}>
                             <span className={styles.clientAvatar}><Users size={20} /></span><span className={styles.clientDetails}><strong>{client.name}</strong><small>{client.phone || client.email || 'Sin teléfono ni correo'}</small></span>
                             {client.phone && <a className={styles.clientLink} href={`https://wa.me/${whatsappPhone(client.phone)}`} target="_blank" rel="noreferrer">WhatsApp</a>}
+                            <button type="button" className={styles.clientAction} aria-label={`Editar ${client.name}`} onClick={() => editClient(client)}><Pencil size={16} /></button>
+                            <button type="button" className={`${styles.clientAction} ${styles.clientDelete}`} aria-label={`Eliminar ${client.name}`} onClick={() => void withLoader(() => deleteClient(client))}><Trash2 size={16} /></button>
                         </article>)}</div>}
                     </>}
 
                     {view === 'profile' && <>
                         <PageHeading title="Mi negocio" description="Los datos se guardan en este dispositivo." />
-                        <form className={styles.formCard} onSubmit={event => void saveProfile(event)}>
+                        <form className={styles.formCard} onSubmit={event => void withLoader(() => saveProfile(event))}>
                             <label>Nombre del negocio<input maxLength={100} autoComplete="organization" value={profile.businessName} onChange={event => setProfile(current => ({ ...current, businessName: event.target.value }))} placeholder="Ej. Pinturas Francisco" /></label>
                             <label>Tu nombre<input maxLength={100} autoComplete="name" value={profile.ownerName} onChange={event => setProfile(current => ({ ...current, ownerName: event.target.value }))} placeholder="Nombre de contacto" /></label>
                             <label>Teléfono<input type="tel" maxLength={30} autoComplete="tel" value={profile.phone} onChange={event => setProfile(current => ({ ...current, phone: event.target.value }))} /></label>
@@ -598,20 +811,25 @@ export default function CotizaFacilApp() {
                             <div><h2>Respaldo de información</h2><p>Exporta o restaura cotizaciones, clientes y datos del negocio. La restauración reemplaza los datos actuales.</p></div>
                             <div className={styles.backupActions}>
                                 <button type="button" className={styles.secondaryButton} onClick={exportBackup}><ArrowDownToLine size={18} />Descargar respaldo</button>
-                                <button type="button" className={styles.secondaryButton} onClick={() => backupInput.current?.click()}><Upload size={18} />Restaurar respaldo</button>
+                                <button type="button" className={styles.secondaryButton} onClick={() => void withLoader(shareBackupByEmail)}><Mail size={18} />Enviar por correo</button>
+                                <button type="button" className={styles.secondaryButton} onClick={() => backupInput.current?.click()}><Upload size={18} />Subir respaldo JSON</button>
+                                {autoBackupAt && <button type="button" className={styles.secondaryButton} onClick={() => void withLoader(restoreAutoBackup)}><Upload size={18} />Restaurar respaldo automático</button>}
                                 <input
                                     ref={backupInput}
                                     className={styles.visuallyHidden}
                                     type="file"
                                     accept=".json,application/json"
                                     aria-label="Seleccionar respaldo de Cotiza Fácil"
-                                    onChange={event => void importBackup(event)}
+                                    onChange={event => void withLoader(() => importBackup(event))}
                                 />
                             </div>
+                            <p className={styles.backupStatus}>{autoBackupAt
+                                ? `Último respaldo automático: ${new Date(autoBackupAt).toLocaleString('es-MX')}. Se conserva solo el más reciente.`
+                                : 'Respaldo automático diario a las 4:00 a. m. (cuando la app está abierta o al volver a abrirla).'}</p>
                         </section>
                         <section className={styles.dangerCard}>
                             <div><h2>Eliminar información local</h2><p>Borra cotizaciones, clientes y el perfil de este dispositivo. Los archivos descargados se conservan.</p></div>
-                            <button type="button" className={styles.dangerButton} onClick={() => void clearLocalData()}><Trash2 size={18} />Eliminar mis datos</button>
+                            <button type="button" className={styles.dangerButton} onClick={() => void withLoader(clearLocalData)}><Trash2 size={18} />Eliminar mis datos</button>
                         </section>
                         <p className={styles.privacyLink}><a href="/privacy">Lee la política de privacidad</a></p>
                         <p className={styles.paymentNote}>Los cobros en línea aún no están habilitados. No se te solicitará información de tarjeta.</p>
@@ -622,7 +840,7 @@ export default function CotizaFacilApp() {
                         {clients.length === 0 ? <div className={styles.noClient}>
                             <Users size={28} /><h2>Primero agrega un cliente</h2><p>Necesitamos asociar cada cotización con una persona o negocio.</p>
                             <button type="button" className={styles.primaryActionSmall} onClick={() => { setShowClientForm(true); setView('clients'); }}>Agregar cliente</button>
-                        </div> : <form className={styles.quoteForm} onSubmit={event => void saveQuote(event)}>
+                        </div> : <form className={styles.quoteForm} onSubmit={event => void withLoader(() => saveQuote(event))}>
                             <label>Cliente<select required value={draft.clientId} onChange={event => updateDraft('clientId', event.target.value)}>
                                 <option value="" disabled>Selecciona un cliente</option>{clients.map(client => <option value={client.id} key={client.id}>{client.name}</option>)}
                             </select></label>
@@ -665,21 +883,10 @@ export default function CotizaFacilApp() {
                 <NavButton active={view === 'profile'} label="Perfil" icon="profile" onClick={() => setView('profile')} />
             </nav>}
 
-            {printQuote && <section className={styles.printSheet} aria-label="Cotización para imprimir">
-                <header><h1>{profile.businessName || profile.ownerName || 'Cotización'}</h1><p>{profile.phone}{profile.email ? ` · ${profile.email}` : ''}</p></header>
-                <div className={styles.printTitle}><div><h2>{printQuote.title}</h2><p>{printQuote.number}</p></div><div><strong>Fecha</strong><p>{new Date(printQuote.createdAt).toLocaleDateString('es-MX')}</p></div></div>
-                <p><strong>Cliente:</strong> {printQuote.clientName}</p>
-                <table><thead><tr><th>Concepto</th><th>Cantidad</th><th>Precio unitario</th><th>Importe</th></tr></thead><tbody>
-                    {printQuote.items.map(item => <tr key={item.id}><td>{item.description}</td><td>{item.quantity}</td><td>{money(item.unitPrice)}</td><td>{money(item.quantity * item.unitPrice)}</td></tr>)}
-                </tbody></table>
-                <div className={styles.printTotals}>{(() => {
-                    const totals = calculateQuoteTotals(printQuote.items, printQuote.discountPercent, printQuote.taxPercent);
-                    return <><p>Subtotal <strong>{money(totals.subtotal)}</strong></p><p>Descuento ({printQuote.discountPercent}%) <strong>−{money(totals.discount)}</strong></p>
-                        <p>Impuesto ({printQuote.taxPercent}%) <strong>{money(totals.tax)}</strong></p><p className={styles.printGrandTotal}>Total <strong>{money(totals.total)}</strong></p></>;
-                })()}</div>
-                {printQuote.notes && <p className={styles.printNotes}><strong>Notas:</strong> {printQuote.notes}</p>}
-                <footer>Gracias por considerar nuestro servicio.</footer>
-            </section>}
+            {busyCount > 0 && <div className={styles.busyOverlay} role="status" aria-live="polite">
+                <LoaderCircle className={styles.spinner} size={25} aria-hidden="true" />
+                <span>Procesando…</span>
+            </div>}
         </div>
     );
 }

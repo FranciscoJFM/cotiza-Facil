@@ -47,6 +47,14 @@
 .installHelp > div { position: absolute; z-index: 30; top: calc(100% + .5rem); right: 0; width: min(17rem, calc(100vw - 2rem)); border: 1px solid var(--cf-line); border-radius: .8rem; background: #fff; padding: .9rem; box-shadow: 0 12px 30px #17203324; font-size: .78rem; line-height: 1.45; }
 .installHelp > div strong { display: block; margin-bottom: .45rem; }
 .installHelp > div p + p { margin-top: .45rem; }
+.splashScreen { position: fixed; z-index: 100; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .55rem; background: #f3f6fa; color: var(--cf-ink); }
+.splashScreen > strong { margin-top: .25rem; font-size: 1.3rem; font-weight: 850; }
+.splashScreen > span:nth-last-child(2) { color: var(--cf-muted); font-size: .86rem; }
+.splashIcon { display: grid; width: 4.5rem; height: 4.5rem; place-items: center; border-radius: 1.35rem; background: var(--cf-green); color: #fff; box-shadow: 0 12px 30px #00845f30; }
+.spinner { flex: 0 0 auto; animation: spin 1s linear infinite; color: var(--cf-green); }
+.splashScreen .spinner { margin-top: 1.1rem; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.busyOverlay { position: fixed; z-index: 50; right: 1rem; bottom: 5.8rem; display: flex; align-items: center; gap: .55rem; border: 1px solid var(--cf-line); border-radius: 999px; background: #fff; padding: .65rem .9rem; box-shadow: 0 5px 20px #1720331a; color: var(--cf-ink); font-size: .82rem; font-weight: 700; }
 
 .offlineNotice, .errorBanner, .successBanner {
     display: flex;
@@ -131,6 +139,8 @@
 .clientDetails strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; }
 .clientDetails small { overflow: hidden; color: var(--cf-muted); text-overflow: ellipsis; white-space: nowrap; font-size: .76rem; }
 .clientLink { color: var(--cf-green-dark); font-size: .76rem; font-weight: 750; }
+.clientAction { display: grid; width: 36px; height: 36px; flex: 0 0 auto; place-items: center; border: 1px solid var(--cf-line); border-radius: .55rem; background: #fff; color: #526074; }
+.clientDelete { color: #a3312c; }
 
 .formCard, .quoteForm { display: grid; gap: .85rem; }
 .formCard { border: 1px solid var(--cf-line); border-radius: .95rem; background: #fff; padding: 1rem; }
@@ -154,6 +164,7 @@
 .backupCard h2 { font-size: .96rem; font-weight: 800; }
 .backupCard p { max-width: 44ch; margin-top: .25rem; color: var(--cf-muted); font-size: .8rem; line-height: 1.45; }
 .backupActions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.backupStatus { flex-basis: 100%; color: var(--cf-muted); font-size: .76rem; line-height: 1.45; }
 .visuallyHidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
 .dangerCard { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .8rem; margin-top: .75rem; border: 1px solid #f0c7c3; border-radius: .9rem; background: #fff; padding: 1rem; }
 .dangerCard h2 { color: #8e2c25; font-size: .96rem; font-weight: 800; }
@@ -186,8 +197,6 @@
 .navItemActive { color: var(--cf-green); }
 .navItemActive span { font-weight: 800; }
 
-.printSheet { display: none; }
-
 @media (min-width: 700px) {
     .content { padding: 1.75rem 1.25rem 3rem; }
     .hero { padding: 1.7rem 1.8rem; }
@@ -196,33 +205,5 @@
     .bottomNav { position: static; width: min(100% - 2rem, 760px); margin: 0 auto 1rem; border: 1px solid var(--cf-line); border-radius: .9rem; padding: .35rem; }
     .app { padding-bottom: 0; }
     .topbar { top: 0; }
-}
-
-@media print {
-    @page { margin: 18mm; }
-    body * { visibility: hidden !important; }
-    .printSheet, .printSheet * { visibility: visible !important; }
-    .printSheet {
-        position: absolute;
-        inset: 0;
-        display: block !important;
-        width: 100%;
-        background: #fff !important;
-        color: #111 !important;
-        font-family: Arial, sans-serif;
-        font-size: 11pt;
-    }
-    .printSheet header { border-bottom: 2px solid #00845f; padding-bottom: 1rem; }
-    .printSheet header h1 { color: #00694d; font-size: 23pt; font-weight: 750; }
-    .printSheet header p, .printTitle p { margin-top: .25rem; color: #555; }
-    .printTitle { display: flex; justify-content: space-between; margin-block: 1.5rem; }
-    .printTitle h2 { font-size: 18pt; }
-    .printSheet table { width: 100%; margin-top: 1.4rem; border-collapse: collapse; }
-    .printSheet th, .printSheet td { border-bottom: 1px solid #d5dbe1; padding: .6rem .35rem; text-align: left; }
-    .printSheet th:last-child, .printSheet td:last-child { text-align: right; }
-    .printTotals { width: min(100%, 300px); margin: 1.2rem 0 0 auto; }
-    .printTotals p { display: flex; justify-content: space-between; padding-block: .25rem; }
-    .printGrandTotal { margin-top: .4rem; border-top: 2px solid #00845f; padding-top: .6rem !important; font-size: 14pt; font-weight: 800; }
-    .printNotes { margin-top: 1.5rem; border-top: 1px solid #ddd; padding-top: .7rem; }
-    .printSheet footer { margin-top: 3rem; border-top: 1px solid #ddd; padding-top: .7rem; color: #555; text-align: center; }
+    .busyOverlay { bottom: 1rem; }
 }

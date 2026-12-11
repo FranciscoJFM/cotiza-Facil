@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculateQuoteTotals, parseCotizaFacilBackup } from '../src/lib/cotizaFacil';
+import { createQuotePdf } from '../src/lib/quotePdf';
 
 test('calculates subtotal, percentage discount, tax on discounted amount, and total', () => {
     const totals = calculateQuoteTotals([
@@ -89,4 +90,37 @@ test('rejects malformed or duplicate-record backups before restoring them', () =
     assert.throws(() => parseCotizaFacilBackup(invalidJson), /JSON válido/);
     assert.throws(() => parseCotizaFacilBackup(invalidBackup), /respaldo válido/);
     assert.throws(() => parseCotizaFacilBackup(duplicateClients), /identificadores duplicados/);
+});
+
+test('generates a valid PDF containing the quote and totals', async () => {
+    const pdf = createQuotePdf({
+        id: 'quote-1',
+        number: 'CF-20261210-1234',
+        title: 'Pintura de fachada',
+        clientId: 'client-1',
+        clientName: 'Cliente',
+        items: [{ id: 'item-1', description: 'Pintura y mano de obra', quantity: 2, unitPrice: 100 }],
+        discountPercent: 10,
+        taxPercent: 16,
+        status: 'draft',
+        notes: 'Vigencia de 15 días',
+        createdAt: '2026-12-10T12:00:00.000Z',
+        updatedAt: '2026-12-10T12:00:00.000Z',
+    }, {
+        id: 'business-profile',
+        businessName: 'Mi negocio',
+        ownerName: 'Ana',
+        phone: '',
+        email: '',
+    });
+    const content = await pdf.text();
+    const startXref = Number(content.match(/startxref\n(\d+)/)?.[1]);
+
+    assert.equal(pdf.type, 'application/pdf');
+    assert.ok(content.startsWith('%PDF-1.4'));
+    assert.ok(content.includes('CF-20261210-1234'));
+    assert.ok(content.includes('Pintura de fachada'));
+    assert.ok(content.includes('208.80'));
+    assert.equal(content.slice(startXref, startXref + 4), 'xref');
+    assert.ok(content.endsWith('%%EOF'));
 });

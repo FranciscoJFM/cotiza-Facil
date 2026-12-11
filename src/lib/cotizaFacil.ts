@@ -293,6 +293,7 @@ export const cotizaFacilStore = {
     deleteQuote: (id: string) => removeRecord(QUOTES_STORE, id),
     getClients: () => readAll<QuoteClient>(CLIENTS_STORE),
     saveClient: (client: QuoteClient) => writeRecord(CLIENTS_STORE, client),
+    deleteClient: (id: string) => removeRecord(CLIENTS_STORE, id),
     restoreBackup: replaceAllRecords,
     clearAll: clearAllRecords,
     getProfile: async (): Promise<BusinessProfile | undefined> => {

@@ -16,25 +16,26 @@ Open `/`. The PWA install prompt and service worker require HTTPS in production;
 ## Included in this MVP
 
 - Create, edit, duplicate, delete, and track quotes (draft, sent, accepted, rejected, expired).
-- Save client details and business profile.
+- Add, edit, and delete client details; save the business profile.
 - Add quote line items, quantities, unit prices, discounts, and tax rates.
-- Calculate totals and print/save a quote as PDF using the browser's print dialog.
-- Share a quote summary through WhatsApp.
+- Calculate totals and generate a downloadable PDF containing the quote details and totals.
+- Share the PDF through the device share menu when file sharing is supported. Otherwise, download the PDF and attach it manually in WhatsApp.
 - Store quotes, clients, and profile in browser IndexedDB; quote entry and storage do not need a network connection after the app has loaded.
 - Install to a mobile home screen and cache the app shell and static Next.js assets for later offline use.
-- Export and restore a versioned JSON backup from Profile. Restoring replaces the current local data.
+- Export, share by email/device share, upload, and restore a versioned JSON backup from Profile. Restoring replaces the current local data.
+- Keep a single automatic local backup per day, created at 4 a.m. while the app is open or the next time it opens after 4 a.m.; the latest automatic backup can be restored from Profile.
 - Delete all quotes, clients, and business profile data stored on the current device from Profile.
 - Read the public privacy policy at `/privacy`.
 
 ## Data and privacy boundaries
 
-Data stays in the current browser profile on the current device. It is not encrypted by this app, synced to the cloud, or automatically backed up. Users should protect their devices and download backups regularly. A backup can be restored manually on another device; restoring replaces that device's local records. Clearing browser site data removes local records, but downloaded backup files must be deleted separately. The app does not currently have account-based sync.
+Data stays in the current browser profile on the current device. It is not encrypted by this app or synced to the cloud. The automatic daily backup is stored locally in the browser and is not protection against device loss, browser data deletion, or storage failure; the app must be open at 4 a.m. or reopened afterward to create it. Users should download backups regularly. A backup can be restored manually on another device; restoring replaces that device's local records. Clearing browser site data removes local records, but downloaded backup files must be deleted separately. The app does not currently have account-based sync.
 
 The app does not collect card data, connect to Firebase, or call Mercado Pago. Checkout Pro, subscriptions, webhooks, plan enforcement, refunds, and production credentials are intentionally not implemented or enabled. Do not enter real payment credentials into the browser.
 
 ## Mobile and Google Play status
 
-The app is responsive and installable as a PWA. An Android Trusted Web Activity project is generated in `android/` for package `com.franciscojfm.cotizafacil`, targeting API 36. Build from that directory with Bubblewrap 1.28.1 (`bubblewrap build`); the signed bundle is written to `android/app-release-bundle.aab`.
+The app is responsive and installable as a PWA. An Android Trusted Web Activity project is generated in `android/` for package `com.franciscojfm.cotizafacil`, targeting API 36. The release APK for device testing is `android/app-release-signed.apk`; the signed bundle for Google Play is `android/app-release-bundle.aab`. Increment `versionCode` and `versionName` in `android/app/build.gradle` and the matching values in `android/twa-manifest.json` before each release build.
 
 The upload keystore is `android/android.keystore` and is intentionally excluded from Git. Its password is in the macOS login Keychain under service `com.franciscojfm.cotizafacil.upload.v1`; keep a secure backup of both the keystore and its password. Do not lose or replace this key. `public/.well-known/assetlinks.json` currently contains its SHA-256 certificate fingerprint. After enabling Play App Signing, add the Play Console app-signing certificate fingerprint there as well; the upload key and Play app-signing key may differ.
 
