@@ -71,6 +71,7 @@ const STATUS_LABELS: Record<QuoteStatus, string> = {
 const CURRENCY = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
 const MAX_BACKUP_FILE_SIZE = 10 * 1024 * 1024;
 const AUTO_BACKUP_KEY = 'cotiza-facil-auto-backup';
+const DOWNLOADED_QUOTES_KEY = 'cotiza-facil-downloaded-quotes';
 const AUTO_BACKUP_HOUR = 4;
 
 function subscribeToConnection(onChange: () => void): () => void {
@@ -228,9 +229,12 @@ function QuoteCard({
                 <button type="button" aria-label={`Duplicar ${quote.title}`} onClick={() => onDuplicate(quote)}><Copy size={17} />Duplicar</button>
                 <button type="button" className={styles.deleteAction} aria-label={`Eliminar ${quote.title}`} onClick={() => onDelete(quote)}><Trash2 size={17} />Eliminar</button>
             </div>
-            <p className={styles.shareHint}>{pdfDownloaded
-                ? 'PDF descargado: abre WhatsApp y adjúntalo manualmente.'
-                : 'Descarga el PDF para habilitar el botón de WhatsApp.'}</p>
+            <div className={styles.shareGuide}>
+                <strong>Cómo compartir por WhatsApp</strong>
+                <span>1. Pulsa PDF para descargar la cotización.</span>
+                <span>2. Pulsa WhatsApp y adjunta manualmente el PDF descargado.</span>
+                <small>{pdfDownloaded ? '✓ WhatsApp habilitado para esta cotización.' : 'WhatsApp se habilitará después de descargar.'}</small>
+            </div>
         </article>
     );
 }
@@ -276,6 +280,17 @@ export default function CotizaFacilApp() {
         };
         void load();
 
+        const restoreDownloadedQuotes = window.setTimeout(() => {
+            try {
+                const storedDownloadedQuotes: unknown = JSON.parse(localStorage.getItem(DOWNLOADED_QUOTES_KEY) ?? '[]');
+                if (mounted && Array.isArray(storedDownloadedQuotes)) {
+                    setDownloadedQuoteIds(new Set(storedDownloadedQuotes.filter((id): id is string => typeof id === 'string')));
+                }
+            } catch {
+                localStorage.removeItem(DOWNLOADED_QUOTES_KEY);
+            }
+        }, 0);
+
         const saveInstallPrompt = (event: Event) => {
             event.preventDefault();
             setInstallPrompt(event as InstallPromptEvent);
@@ -293,6 +308,7 @@ export default function CotizaFacilApp() {
 
         return () => {
             mounted = false;
+            window.clearTimeout(restoreDownloadedQuotes);
             window.removeEventListener('beforeinstallprompt', saveInstallPrompt);
         };
     }, []);
@@ -580,7 +596,11 @@ export default function CotizaFacilApp() {
         try {
             const blob = createQuotePdf(quote, profile);
             downloadFile(new File([blob], `cotizacion-${quote.number}.pdf`, { type: 'application/pdf' }));
-            setDownloadedQuoteIds(current => new Set(current).add(quote.id));
+            setDownloadedQuoteIds(current => {
+                const updated = new Set(current).add(quote.id);
+                localStorage.setItem(DOWNLOADED_QUOTES_KEY, JSON.stringify([...updated]));
+                return updated;
+            });
             setNotice('PDF descargado. Ya puedes abrir WhatsApp y adjuntarlo manualmente.');
         } catch (pdfError) {
             setError(pdfError instanceof Error ? pdfError.message : 'No se pudo generar el PDF.');

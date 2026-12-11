@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cotiza-facil-v1';
+const CACHE_NAME = 'cotiza-facil-v7';
 const APP_URL = '/';
 
 self.addEventListener('install', event => {

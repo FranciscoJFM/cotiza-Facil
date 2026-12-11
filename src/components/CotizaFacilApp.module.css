@@ -122,7 +122,9 @@
 .quoteActions button:disabled { cursor: not-allowed; opacity: .42; }
 .quoteActions button:disabled:hover { background: transparent; color: #526074; }
 .quoteActions .deleteAction { color: #a3312c; }
-.shareHint { margin: 0; border-top: 1px solid #edf0f5; padding: .45rem .75rem .55rem; color: #657185; font-size: .72rem; }
+.shareGuide { display: grid; gap: .18rem; border-top: 1px solid #edf0f5; padding: .5rem .75rem .6rem; color: #657185; font-size: .72rem; line-height: 1.35; }
+.shareGuide strong { color: #3f4b5d; font-size: .74rem; }
+.shareGuide small { margin-top: .12rem; color: var(--cf-green-dark); font-size: .7rem; font-weight: 650; }
 
 .storageHint, .paymentNote { margin-top: 1rem; color: var(--cf-muted); font-size: .78rem; line-height: 1.5; }
 .emptyState { display: grid; min-height: 150px; place-content: center; justify-items: center; gap: .65rem; border: 1px dashed #cbd6e3; border-radius: .9rem; background: #fff; color: var(--cf-muted); padding: 1.2rem; text-align: center; }
