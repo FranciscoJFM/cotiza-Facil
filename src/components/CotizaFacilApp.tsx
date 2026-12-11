@@ -145,6 +145,15 @@ function draftFromQuote(quote: Quote): QuoteDraft {
     };
 }
 
+function quoteMessage(quote: Quote, profile: BusinessProfile, includeAttachmentReminder = false): string {
+    const total = calculateQuoteTotals(quote.items, quote.discountPercent, quote.taxPercent).total;
+    const business = profile.businessName.trim() || profile.ownerName.trim() || 'Mi negocio';
+    const reminder = includeAttachmentReminder
+        ? ' Por favor, adjunta el PDF de la cotización que se acaba de descargar antes de enviar este mensaje.'
+        : '';
+    return `Hola ${quote.clientName}, te comparto la cotización ${quote.number} de ${business}: ${quote.title}. Total: ${money(total)}.${reminder}`;
+}
+
 function whatsappPhone(phone: string): string {
     const digits = phone.replace(/\D/g, '');
     return digits.length === 10 ? `52${digits}` : digits;
@@ -586,6 +595,7 @@ export default function CotizaFacilApp() {
 
     async function shareQuote(quote: Quote) {
         try {
+            const clientPhone = clients.find(client => client.id === quote.clientId)?.phone ?? '';
             const file = new File([createQuotePdf(quote, profile)], `cotizacion-${quote.number}.pdf`, { type: 'application/pdf' });
             if (typeof navigator.share === 'function') {
                 try {
@@ -606,7 +616,9 @@ export default function CotizaFacilApp() {
             }
 
             downloadFile(file);
-            setNotice('Este dispositivo no permitió compartir el archivo. El PDF se descargó para que puedas adjuntarlo en WhatsApp.');
+            const phone = whatsappPhone(clientPhone);
+            setNotice('PDF descargado. WhatsApp se abrirá para que adjuntes el archivo antes de enviar el mensaje.');
+            window.location.assign(`https://wa.me/${phone}?text=${encodeURIComponent(quoteMessage(quote, profile, true))}`);
         } catch (shareError) {
             if (shareError instanceof DOMException && shareError.name === 'AbortError') return;
             setError(shareError instanceof Error ? shareError.message : 'No se pudo compartir la cotización.');
