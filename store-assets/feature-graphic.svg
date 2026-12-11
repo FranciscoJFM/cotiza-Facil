@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="500" viewBox="0 0 1024 500">
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f2faf6"/>
+      <stop offset="1" stop-color="#dcefe7"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#00936b"/>
+      <stop offset="1" stop-color="#00694d"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="500" fill="url(#background)"/>
+  <circle cx="850" cy="210" r="220" fill="#c5e8d9"/>
+  <circle cx="72" cy="420" r="140" fill="#e1f3eb"/>
+
+  <rect x="76" y="106" width="82" height="82" rx="24" fill="url(#accent)"/>
+  <path d="M98 126h34l10 10v40H98z" fill="#fff"/>
+  <path d="M132 126v12h10M105 145h26M105 153h26M105 161h10" fill="none" stroke="#a9d8c6" stroke-linecap="round" stroke-width="3"/>
+  <circle cx="133" cy="164" r="12" fill="#00845f"/>
+  <path d="M133 158v12m-4-8c0-2 2-3 4-3s4 1 4 3-2 3-4 3-4 1-4 3 2 3 4 3 4-1 4-3" fill="none" stroke="#fff" stroke-linecap="round" stroke-width="1.7"/>
+
+  <text x="76" y="251" fill="#172033" font-family="Arial, Helvetica, sans-serif" font-size="54" font-weight="700">Cotiza Fácil</text>
+  <text x="80" y="302" fill="#315247" font-family="Arial, Helvetica, sans-serif" font-size="25">Cotizaciones claras para tu negocio</text>
+  <text x="80" y="345" fill="#526b63" font-family="Arial, Helvetica, sans-serif" font-size="18">Organiza clientes. Calcula totales. Comparte por WhatsApp.</text>
+
+  <g transform="rotate(5 757 248)">
+    <rect x="626" y="79" width="272" height="344" rx="22" fill="#00694d" opacity=".14"/>
+    <rect x="612" y="65" width="272" height="344" rx="22" fill="#fff"/>
+    <rect x="612" y="65" width="272" height="72" rx="22" fill="#00845f"/>
+    <path d="M612 114h272v23H612z" fill="#00845f"/>
+    <text x="640" y="108" fill="#fff" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700">COTIZACIÓN</text>
+    <text x="640" y="174" fill="#172033" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700">Servicio profesional</text>
+    <text x="640" y="202" fill="#64748b" font-family="Arial, Helvetica, sans-serif" font-size="13">Detalle del trabajo</text>
+    <path d="M640 222h216" stroke="#dce4ef" stroke-width="2"/>
+    <text x="640" y="254" fill="#526074" font-family="Arial, Helvetica, sans-serif" font-size="13">Concepto</text>
+    <text x="854" y="254" fill="#526074" font-family="Arial, Helvetica, sans-serif" font-size="13" text-anchor="end">Importe</text>
+    <text x="640" y="284" fill="#172033" font-family="Arial, Helvetica, sans-serif" font-size="14">Mano de obra</text>
+    <text x="854" y="284" fill="#172033" font-family="Arial, Helvetica, sans-serif" font-size="14" text-anchor="end">$ —</text>
+    <text x="640" y="314" fill="#172033" font-family="Arial, Helvetica, sans-serif" font-size="14">Materiales</text>
+    <text x="854" y="314" fill="#172033" font-family="Arial, Helvetica, sans-serif" font-size="14" text-anchor="end">$ —</text>
+    <path d="M640 334h216" stroke="#dce4ef" stroke-width="2"/>
+    <text x="640" y="369" fill="#00694d" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700">Total</text>
+    <text x="854" y="369" fill="#00694d" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" text-anchor="end">$ —</text>
+  </g>
+  <circle cx="887" cy="354" r="34" fill="#fff"/>
+  <circle cx="887" cy="354" r="25" fill="#00845f"/>
+  <path d="m875 354 8 8 16-18" fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="5"/>
+</svg>

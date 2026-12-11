@@ -57,6 +57,11 @@
     line-height: 1.7;
 }
 
+.policy a {
+    color: #00694d;
+    font-weight: 700;
+}
+
 @media (min-width: 700px) {
     .page {
         padding-top: 2rem;

@@ -69,8 +69,8 @@ export default function PrivacyPage() {
                 <h2>Cambios y contacto</h2>
                 <p>
                     Esta política puede actualizarse cuando cambien las funciones o el tratamiento de datos.
-                    Para consultas sobre privacidad, utiliza el correo de soporte indicado en la ficha de
-                    Cotiza Fácil en Google Play.
+                    Para consultas sobre privacidad, escribe a{' '}
+                    <a href="mailto:appsuper2026@gmail.com">appsuper2026@gmail.com</a>.
                 </p>
             </article>
         </main>
